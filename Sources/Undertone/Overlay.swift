@@ -3,18 +3,23 @@ import Observation
 import SwiftUI
 import UndertoneCore
 
-/// The pill at the bottom centre of the screen, and the line above it: a dark capsule, small at rest.
+/// The island at the top centre of the screen, and the line under it: black, hanging from the top edge.
 ///
-/// One capsule that changes shape, never a swap of views: the idle bar opens into the voice, the voice is read where it was drawn,
-/// and the pill closes back into the bar. What it says is true: the words written, the seconds the model took, how long Undo lasts.
+/// On a screen with a camera notch the island is the notch: at rest it hides inside it, and when there is something to show it
+/// grows out of it to both sides, one wing left of the camera and one right, at the menu bar's height. On a screen without a notch
+/// (an external display) it is a small black tab at rest, and grows into the same island with its two sides together.
 ///
-/// - Idle: a small dark bar; while the model downloads it is the download's progress. Under the pointer it opens into the microphone and
-///   the Notetaker, with the hint of the one under the pointer above ("Dictate fn", "Start Notetaker ⌥M").
-/// - Listening: the voice as white bars that scroll to the left, the oldest fainter. Held with fn it is only the trace; hands-free, ✕ and ✓
-///   come in from the sides; a note adds a breathing red dot and its time.
+/// One shape that changes size, never a swap of views. What it says is true: the words written, the seconds the model took, how
+/// long Undo lasts.
+///
+/// - Idle: hidden in the notch, or a small tab; while the model downloads, its progress. Under the pointer it opens into the
+///   microphone and the Notetaker; under the half the pointer is on, a line says what it does and its key ("Dictate fn",
+///   "Notetaker ⌥ M"), and slides from half to half as the pointer does.
+/// - Listening: the microphone on the left, the voice on the right as white bars that scroll to the left. Hands-free, ✕ on the
+///   left and ✓ after the voice; a note is a breathing red dot on the left, its time and ✓ on the right.
 /// - Writing: the bars stop and a light runs over them while the model reads it.
-/// - Done: "✓ 23 words · 0.2 s" for a moment, then the bar again.
-/// - The line above: a sentence for a few seconds, with an action (Undo, Copy) whose time runs out under it, and a close button.
+/// - Done: "✓ | 23 words · 0.2 s" for a moment, then rest.
+/// - The line under it: a sentence for a few seconds, with an action (Undo, Copy) whose time runs out, and a close button.
 ///
 /// It lives in a panel that never becomes key and never activates Undertone, so a click on it leaves the focus in the field being
 /// dictated into. The panel is only a little bigger than what it shows, so it does not take clicks meant for the apps below.
@@ -64,15 +69,20 @@ final class Overlay {
         var offerDuration: TimeInterval = 12
         var offerFrozen: Double?
         var offerLine = ""
-        var levels = [Float](repeating: 0, count: bars)
-        /// When the newest level came in, for the bars' glide.
-        var pushedAt: TimeInterval = 0
+        /// How much voice each bar holds, in seconds.
+        static let step: TimeInterval = 0.1
+        /// The voice, one level per slot of `step`, the newest last.
+        var levels = [Float](repeating: 0, count: bars + 3)
+        /// The newest level's slot: system uptime over `step`.
+        var lastSlot = 0
         /// When the voice stopped and its reading began, for the bars' sinking.
         var readingSince = Date()
         /// When the microphone gave its first sound, for the bars lighting up.
         var liveSince = Date.distantPast
         /// Whether the microphone has sent its first sound since the dictation opened. Until then the bars breathe as dots.
         var live = false
+        /// The camera's notch on the screen the island is on, its width and height; nil on a screen without one.
+        var notch: CGSize?
 
         var onMicrophone: () -> Void = {}
         var onNote: () -> Void = {}
@@ -82,20 +92,70 @@ final class Overlay {
         var onBannerClose: () -> Void = {}
     }
 
-    /// The SwiftUI view's fixed size: room for the widest line and the open pill with the line above it.
-    static let canvas = CGSize(width: 600, height: 200)
+    /// The SwiftUI view's fixed size: room for the widest line and the open island with the line under it.
+    static let canvas = CGSize(width: 640, height: 260)
 
-    /// The capsule's size in each state. The panel follows it.
-    static func pillSize(_ mode: Mode, hovering: Bool) -> CGSize {
+    /// What the island holds on each side, and how wide each side is: `left` 0 is nothing on the left.
+    struct Wings: Equatable {
+        var left: CGFloat
+        var right: CGFloat
+        /// Between the two sides, on a screen without a notch.
+        var spacing: CGFloat = Metrics.gap
+        /// From the island's edge to what it holds.
+        var inset: CGFloat = Metrics.inset
+    }
+
+    /// The island's outline: its size, the flare where it meets the top of the screen, the round of its lower corners.
+    struct Outline: Equatable {
+        var size: CGSize
+        var flare: CGFloat
+        var radius: CGFloat
+    }
+
+    /// What the island shows in each state; nil is at rest.
+    static func wings(_ mode: Mode, hovering: Bool, progress: Double?, notch: CGSize?) -> Wings? {
         switch mode {
-        case .idle: hovering ? CGSize(width: 92, height: 32) : CGSize(width: 40, height: 8)
+        case .idle:
+            if hovering { return Wings(left: IconButton.width, right: IconButton.width, spacing: 2, inset: 3) }
+            // In a notch the rest is hidden, so the download shows on the right; a tab shows it itself.
+            if progress != nil, notch != nil { return Wings(left: 0, right: 48) }
+            return nil
         case .listening(let handsFree, let note, _):
-            CGSize(width: Metrics.voiceWidth(handsFree: handsFree, note: note), height: Metrics.height)
-        case .writing: CGSize(width: Metrics.voiceWidth(handsFree: false, note: false), height: Metrics.height)
-        case .done(let words, let seconds): CGSize(width: Done.width(words: words, seconds: seconds), height: Metrics.height)
-        // The offer is a card above the pill; the pill stays at rest under it.
-        case .offer: CGSize(width: 40, height: 8)
+            if note { return Wings(left: Metrics.button, right: Metrics.elapsed + Metrics.gap + Metrics.button) }
+            return Wings(left: Metrics.button, right: Metrics.tone + (handsFree ? Metrics.gap + Metrics.button : 0))
+        case .writing: return Wings(left: Metrics.button, right: Metrics.tone)
+        case .done(let words, let seconds): return Wings(left: Metrics.button, right: Done.width(words: words, seconds: seconds))
+        // The offer is a card under the island; the island stays at rest over it.
+        case .offer: return nil
         }
+    }
+
+    /// The island's outline for what it shows. In a notch the wings are the same width, so the island stays centred on the
+    /// camera; without one the two sides sit together.
+    static func outline(_ wings: Wings?, notch: CGSize?) -> Outline {
+        guard let wings else {
+            // At rest: just inside the notch, where it cannot be seen, or a small tab from the top edge.
+            if let notch { return Outline(size: CGSize(width: notch.width - 8, height: notch.height - 2), flare: 0, radius: 8) }
+            return Outline(size: CGSize(width: 44, height: 8), flare: 3, radius: 4)
+        }
+        if let notch {
+            let side = wings.inset + max(wings.left, wings.right) + Metrics.clearance
+            return Outline(
+                size: CGSize(width: notch.width + 2 * side + 2 * Metrics.flare, height: notch.height),
+                flare: Metrics.flare, radius: Metrics.radius
+            )
+        }
+        let inner = wings.left > 0 ? wings.left + wings.spacing + wings.right : wings.right
+        return Outline(
+            size: CGSize(width: inner + 2 * wings.inset + 2 * Metrics.flare, height: Metrics.height),
+            flare: Metrics.flare, radius: Metrics.radius
+        )
+    }
+
+    private var currentOutline: Outline {
+        Self.outline(
+            Self.wings(model.mode, hovering: model.hovering, progress: model.progress, notch: model.notch), notch: model.notch
+        )
     }
 
     let model = Model()
@@ -105,8 +165,6 @@ final class Overlay {
     private var doneWork: DispatchWorkItem?
     private var shrinkWork: DispatchWorkItem?
     private var screen: NSScreen?
-    private var pendingLevel: Float = 0
-    private var lastLevelAt: TimeInterval = 0
 
     /// Whether the idle pill shows; when not, the pill appears only while a dictation is open or a line is up.
     var showsWhenIdle: Bool {
@@ -126,28 +184,36 @@ final class Overlay {
         host.translatesAutoresizingMaskIntoConstraints = false
         hover.addSubview(host)
         NSLayoutConstraint.activate([
-            // The view keeps one size, pinned to the panel's bottom centre; the panel only shows more or less of it. If it followed
-            // the panel, every resize would lay the pill out again from the top, and the pill would fall into place instead of
-            // growing out of the bar.
+            // The view keeps one size, pinned to the panel's top centre; the panel only shows more or less of it. If it followed
+            // the panel, every resize would lay the island out again, and it would jump into place instead of growing.
             host.centerXAnchor.constraint(equalTo: hover.centerXAnchor),
-            host.bottomAnchor.constraint(equalTo: hover.bottomAnchor),
+            host.topAnchor.constraint(equalTo: hover.topAnchor),
             host.widthAnchor.constraint(equalToConstant: Self.canvas.width),
             host.heightAnchor.constraint(equalToConstant: Self.canvas.height),
         ])
-        // The pill opens only once the pointer is on the capsule itself (with a few points to spare), not when it comes near the
-        // panel's margin; once open, it stays open until the pointer leaves the panel.
+        // The island opens only once the pointer is on it (with a few points to spare; at rest, the whole notch or a generous tab),
+        // not when it comes near the panel's margin; once open, it stays open until the pointer leaves the panel.
         hover.hotRect = { [weak self, weak hover] in
             guard let self, let hover else { return .zero }
-            let pill = Self.pillSize(self.model.mode, hovering: self.model.hovering)
+            var island = self.currentOutline.size
+            if let notch = self.model.notch {
+                island.width = max(island.width, notch.width)
+                island.height = max(island.height, notch.height)
+            } else {
+                island.width = max(island.width, 80)
+                island.height = max(island.height, 14)
+            }
+            let top = hover.bounds.height
             if case .offer = self.model.mode {
+                let height = island.height + PillView.gap + Offer.size.height
                 return NSRect(
-                    x: (hover.bounds.width - Offer.size.width) / 2, y: PillView.margin,
-                    width: Offer.size.width, height: pill.height + PillView.gap + Offer.size.height
+                    x: (hover.bounds.width - Offer.size.width) / 2, y: top - height,
+                    width: Offer.size.width, height: height
                 ).insetBy(dx: -4, dy: -4)
             }
             return NSRect(
-                x: (hover.bounds.width - pill.width) / 2, y: PillView.margin,
-                width: pill.width, height: pill.height
+                x: (hover.bounds.width - island.width) / 2, y: top - island.height,
+                width: island.width, height: island.height
             ).insetBy(dx: -4, dy: -4)
         }
         hover.onHover = { [weak self] inside in
@@ -160,7 +226,12 @@ final class Overlay {
         hover.onMove = { [weak self] fraction in
             guard let self else { return }
             let overNote = fraction > 0.5
-            if self.model.overNote != overNote { self.model.overNote = overNote }
+            guard self.model.overNote != overNote else { return }
+            self.model.overNote = overNote
+            // Crossing from one half to the other clicks under the finger, on a trackpad that can.
+            if self.model.mode == .idle {
+                NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+            }
         }
         panel.contentView = hover
 
@@ -186,8 +257,8 @@ final class Overlay {
         case (.listening, .listening), (.listening, .writing), (.writing, .writing):
             break  // the same trace goes on: from the voice to its reading
         case (_, .listening):
-            model.levels = [Float](repeating: 0, count: Model.bars)
             model.live = false
+            restartTrace()
         default:
             break
         }
@@ -306,27 +377,39 @@ final class Overlay {
         guard case .listening = model.mode, !model.live else { return }
         model.live = true
         model.liveSince = Date()
+        restartTrace()
+    }
+
+    private func restartTrace() {
+        model.levels = [Float](repeating: 0, count: Model.bars + 3)
+        model.lastSlot = Int(ProcessInfo.processInfo.systemUptime / Model.step)
     }
 
     func setProgress(_ progress: Double?) {
         model.progress = progress
     }
 
-    /// A buffer's level. The trace takes one bar every 50 ms, the loudest of what came in meanwhile: 19 bars hold the last second.
+    /// A buffer's level, into the slot of the time it came in: each slot holds the loudest of its tenth of a second. The row
+    /// scrolls on the clock, not on the buffers, which come at their own uneven pace.
     func push(level: Float) {
         guard case .listening = model.mode, model.live else { return }
-        pendingLevel = max(pendingLevel, level)
-        let now = ProcessInfo.processInfo.systemUptime
-        guard now - lastLevelAt >= VoiceBars.step else { return }
-        lastLevelAt = now
-        model.levels.removeFirst()
-        model.levels.append(pendingLevel)
-        model.pushedAt = now
-        pendingLevel = 0
+        let slot = Int(ProcessInfo.processInfo.systemUptime / Model.step)
+        var levels = model.levels
+        if slot > model.lastSlot {
+            // A slot no buffer fell in carries the voice over, if the gap is short; a longer one is silence.
+            let missed = min(slot - model.lastSlot - 1, levels.count)
+            levels.append(contentsOf: repeatElement(missed <= 1 ? levels.last ?? 0 : 0, count: missed))
+            levels.append(level)
+            levels.removeFirst(max(0, levels.count - (Model.bars + 3)))
+            model.lastSlot = slot
+        } else {
+            levels[levels.count - 1] = max(levels[levels.count - 1], level)
+        }
+        model.levels = levels
     }
 
-    /// The panel's size for what it shows, anchored at the bottom centre of the screen with the pointer. It grows at once and
-    /// shrinks after the capsule's animation, so the capsule is never clipped.
+    /// The panel's size for what it shows, hanging from the top centre of the screen with the pointer. It grows at once and
+    /// shrinks after the island's animation, so the island is never clipped.
     private func refresh() {
         let idle = model.mode == .idle
         if idle && model.banner == nil && !showsWhenIdle {
@@ -334,36 +417,45 @@ final class Overlay {
             panel.orderOut(nil)
             return
         }
-        let pill = Self.pillSize(model.mode, hovering: model.hovering)
-        var size = NSSize(width: max(pill.width + 2 * PillView.margin, 84), height: max(pill.height, 14) + 2 * PillView.margin)
+        // While the pointer is on the island the screen does not change under it.
+        if !model.hovering || !panel.isVisible { screen = Self.screenWithPointer() }
+        guard let screen else { return }
+        let notch = Self.notch(of: screen)
+        if model.notch != notch { model.notch = notch }
+
+        let island = currentOutline.size
+        var size = NSSize(
+            width: max(island.width + 2 * PillView.margin, 84), height: max(island.height, notch?.height ?? 14) + PillView.margin
+        )
         if case .offer = model.mode {
-            size.width = max(size.width, Offer.size.width + 2 * PillView.margin)
-            size.height += PillView.gap + Offer.size.height + 16
+            size.width = max(size.width, Offer.size.width + 2 * PillView.room)
+            size.height += PillView.gap + Offer.size.height + PillView.room
         } else if let banner = model.banner {
-            size.width = max(size.width, 540)
-            size.height += BannerView.height(banner) + PillView.gap + 12
+            size.width = max(size.width, BannerView.widest + 2 * PillView.room)
+            size.height += BannerView.height(banner) + PillView.gap + PillView.room
         } else if idle && model.hovering {
-            size.width = max(size.width, 260)
-            size.height += 40
+            // In a notch the card hangs flush with one end of the island and may run past the other; without one it is
+            // centred under a button.
+            let reach = notch == nil
+                ? (IconButton.width + 2) / 2 + HoverHint.widest / 2
+                : max(island.width / 2, HoverHint.widest - island.width / 2 + Metrics.flare)
+            size.width = max(size.width, 2 * reach + 2 * PillView.room)
+            size.height += HoverHint.tallest + PillView.gap + PillView.room
         }
-        // An even width keeps the panel's centre, and so the pill, on the same point whatever the width.
+        // An even width keeps the panel's centre, and so the island, on the same point whatever the width.
         size.width = (size.width / 2).rounded(.up) * 2
 
-        // While the pointer is on the pill the screen does not change under it.
-        if !model.hovering || !panel.isVisible { screen = Self.screenWithPointer() }
-        guard let visible = screen?.visibleFrame else { return }
+        // The notch is at the middle of the screen's whole frame, over the menu bar.
+        let top = screen.frame.maxY
         let frame = NSRect(
-            x: (visible.midX - size.width / 2).rounded(),
-            y: visible.minY + 10 - PillView.margin,
+            x: (screen.frame.midX - size.width / 2).rounded(), y: top - size.height,
             width: size.width, height: size.height
         )
         shrinkWork?.cancel()
         let current = panel.frame
         if panel.isVisible && (frame.width < current.width || frame.height < current.height) {
-            let grown = NSRect(
-                x: min(frame.minX, current.minX), y: frame.minY,
-                width: max(frame.width, current.width), height: max(frame.height, current.height)
-            )
+            let width = max(frame.width, current.width), height = max(frame.height, current.height)
+            let grown = NSRect(x: (screen.frame.midX - width / 2).rounded(), y: top - height, width: width, height: height)
             panel.setFrame(grown, display: true)
             let work = DispatchWorkItem { [weak self] in self?.panel.setFrame(frame, display: true) }
             shrinkWork = work
@@ -377,6 +469,13 @@ final class Overlay {
     private static func screenWithPointer() -> NSScreen? {
         let mouse = NSEvent.mouseLocation
         return NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
+    }
+
+    /// The camera's notch: the width between the menu bar's two halves, and the height the system keeps clear under the top edge.
+    private static func notch(of screen: NSScreen) -> CGSize? {
+        guard screen.safeAreaInsets.top > 0, let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea
+        else { return nil }
+        return CGSize(width: screen.frame.width - left.width - right.width, height: screen.safeAreaInsets.top)
     }
 }
 
@@ -392,7 +491,8 @@ private final class PillPanel: NSPanel {
             defer: false
         )
         isFloatingPanel = true
-        level = .statusBar
+        // Over the menu bar and its status items, which it grows across; under menus that open from them.
+        level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
         backgroundColor = .clear
         isOpaque = false
         hasShadow = false
@@ -405,6 +505,8 @@ private final class PillPanel: NSPanel {
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+    /// It stays where it is put, over the menu bar, instead of being pushed under it.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
 /// Tells when the pointer enters, moves (as a fraction of the width) and leaves, whichever app is active.
@@ -454,12 +556,8 @@ private final class FirstMouseHostingView<Content: View>: NSHostingView<Content>
 // MARK: Style
 
 private enum Style {
-    static let fill = Color(white: 0.055)
-    static let stroke = Color.white.opacity(0.16)
-    /// A rim one physical pixel wide: 0.5 pt on a Retina screen, 1 pt at 1x. A fixed 0.5 pt is half a pixel at 1x and blurs away.
-    static func hairline(_ scale: CGFloat) -> CGFloat { 1 / max(scale, 1) }
     static let dim = Color.white.opacity(0.56)
-    /// The cards' ground: darker than the pill, flat, with no rim.
+    /// The cards' ground: near-black, flat, with no rim.
     static let paper = Color(white: 0.02)
     /// The answer's fill in a card: a warm off-white, softer than paper white on near-black.
     static let light = Color(red: 0.93, green: 0.92, blue: 0.89)
@@ -467,6 +565,8 @@ private enum Style {
     /// The capsule's change of shape: quick, settling without a bounce.
     static let shape = Animation.spring(response: 0.3, dampingFraction: 0.86)
     static let fade = Animation.easeOut(duration: 0.15)
+    /// From one half of the open island to the other: quicker than the shape, with a touch of give.
+    static let slide = Animation.spring(response: 0.26, dampingFraction: 0.8)
 }
 
 /// Content comes in out of a slight blur, as if focused, and leaves the same way.
@@ -489,175 +589,287 @@ private extension AnyTransition {
 // MARK: The views
 
 private struct PillView: View {
-    /// Room around the capsule in the panel, for its shadow.
+    /// Room around the island in the panel, for its shadow.
     static let margin: CGFloat = 14
-    /// Between the line above the pill and the pill.
+    /// Between the island and the line under it.
     static let gap: CGFloat = 8
+    /// Room around a card or a line under the island, for its shadow to fade out in before the panel's edge.
+    static let room: CGFloat = 40
 
     let model: Overlay.Model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.displayScale) private var displayScale
+    /// The light behind the button under the pointer: one, that slides from button to button.
+    @Namespace private var lit
 
     var body: some View {
         VStack(spacing: Self.gap) {
-            Spacer(minLength: 0)
+            island
             line
-            pill
+            Spacer(minLength: 0)
         }
-        .padding(.bottom, Self.margin)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(reduceMotion ? Style.fade : Style.shape, value: model.mode)
         .animation(reduceMotion ? Style.fade : Style.shape, value: model.hovering)
+        .animation(reduceMotion ? Style.fade : Style.shape, value: model.progress != nil)
         .animation(Style.fade, value: model.banner)
-        .animation(Style.fade, value: model.overNote)
+        .animation(reduceMotion ? Style.fade : Style.slide, value: model.overNote)
     }
 
-    // The line above the pill: a banner, or the hint of the open idle pill.
+    // The line under the island: a banner, or the hint of the open idle island.
     @ViewBuilder private var line: some View {
         if case .offer(let title) = model.mode {
             Offer(
                 title: title, line: model.offerLine, icon: model.offerIcon, deadline: model.offerDeadline,
                 duration: model.offerDuration, frozen: model.offerFrozen, take: model.onTakeNotes, decline: model.onDecline
             )
-            .transition(reduceMotion ? .opacity : .scale(scale: 0.94, anchor: .bottom).combined(with: .opacity))
+            .transition(reduceMotion ? .opacity : .scale(scale: 0.94, anchor: .top).combined(with: .opacity))
         } else if let banner = model.banner {
             BannerView(banner: banner, onAction: model.onBannerAction, onClose: model.onBannerClose)
                 .id(banner.id)
                 .transition(.focus(reduceMotion))
         } else if case .idle = model.mode, model.hovering {
-            Group {
-                if model.overNote {
-                    BannerView(banner: .init(text: "Start Notetaker", key: "⌥M"))
-                } else {
-                    BannerView(banner: .init(text: model.hint, key: model.hintKey))
-                }
-            }
+            // In a notch, flush with the end of the island the pointer is on, hanging from its wing; on a small island without
+            // one, centred under the button.
+            let outline = Overlay.outline(wings, notch: model.notch)
+            let side: CGFloat = model.overNote ? 1 : -1
+            HoverHint(
+                overNote: model.overNote, hint: model.hint, hintKey: model.hintKey
+            )
+            .id(reduceMotion ? model.overNote : false)
+            .offset(x: model.notch == nil ? side * (IconButton.width + 2) / 2 : 0)
+            .frame(
+                width: outline.size.width - 2 * Metrics.flare,
+                alignment: model.notch == nil ? .center : model.overNote ? .trailing : .leading
+            )
             .transition(.focus(reduceMotion))
         }
     }
 
-    private var pill: some View {
-        let size = Overlay.pillSize(model.mode, hovering: model.hovering)
-        // At rest the same capsule, small: a dark bar with a light rim, so it reads on a white page as on a dark one.
-        let closed = face == .bar
-        return ZStack {
-            Capsule().fill(Style.fill)
-            content
-        }
-        .frame(width: size.width, height: size.height)
-        .clipShape(Capsule())
-        .overlay(Capsule().strokeBorder(Color.white.opacity(closed ? 0.28 : 0.16), lineWidth: Style.hairline(displayScale)))
-        .shadow(color: .black.opacity(closed ? 0.22 : 0.32), radius: closed ? 3 : 7, y: closed ? 1 : 3)
+    private var wings: Overlay.Wings? {
+        Overlay.wings(model.mode, hovering: model.hovering, progress: model.progress, notch: model.notch)
     }
 
-    private enum Face: Hashable { case bar, buttons, voice, done }
+    private var island: some View {
+        let outline = Overlay.outline(wings, notch: model.notch)
+        let shape = IslandShape(flare: outline.flare, radius: outline.radius)
+        let open = wings != nil
+        return ZStack {
+            shape.fill(Color.black)
+            content
+        }
+        .frame(width: outline.size.width, height: outline.size.height)
+        .clipShape(shape)
+        .shadow(color: .black.opacity(open ? 0.3 : 0), radius: 6, y: 2)
+    }
+
+    private enum Face: Hashable { case rest, buttons, progress, voice, done }
 
     private var face: Face {
         switch model.mode {
-        case .idle: model.hovering ? .buttons : .bar
+        case .idle: model.hovering ? .buttons : wings != nil ? .progress : .rest
         case .listening, .writing: .voice
         case .done: .done
-        case .offer: .bar
+        case .offer: .rest
         }
     }
 
     @ViewBuilder private var content: some View {
         Group {
-            switch model.mode {
-            case .idle:
-                if model.hovering {
-                    HStack(spacing: 2) {
-                        IconButton(symbol: "mic.fill", label: "Start dictation", highlighted: !model.overNote, action: model.onMicrophone)
-                        IconButton(symbol: "record.circle", label: "Start Notetaker", highlighted: model.overNote, action: model.onNote)
-                    }
-                    .padding(3)
-                } else {
-                    RestingBar(progress: model.progress)
+            if let wings {
+                Sides(wings: wings, notch: model.notch) {
+                    left
+                } right: {
+                    right
                 }
-
-            case .listening(let handsFree, let note, let since):
-                voice(handsFree: handsFree, note: note, since: since, reading: false)
-
-            case .writing:
-                voice(handsFree: false, note: false, since: nil, reading: true)
-
-            case .done(let words, let seconds):
-                Done(words: words, seconds: seconds)
-
-            case .offer:
-                RestingBar(progress: nil)
+            } else if model.notch == nil {
+                RestingBar(progress: model.progress)
+            } else {
+                Color.clear.accessibilityLabel("Undertone, ready")
             }
         }
         .id(face)
         .transition(.focus(reduceMotion))
     }
 
-    @ViewBuilder
-    private func voice(handsFree: Bool, note: Bool, since: Date?, reading: Bool) -> some View {
-        if note, !reading {
-            // A note: that it records, for how long, and how to end it. Its words are in the note window; the microphone's
-            // bars would show only one side of a call.
-            HStack(spacing: 0) {
+    /// Left of the camera: what is happening, or the way out of it.
+    @ViewBuilder private var left: some View {
+        switch model.mode {
+        case .idle:
+            IconButton(
+                symbol: "mic.fill", label: "Start dictation", hint: "Hold fn to dictate, or click for hands-free",
+                highlighted: !model.overNote, tint: .white, lit: lit, action: model.onMicrophone
+            )
+        case .listening(let handsFree, let note, _):
+            if note {
                 RecordDot()
-                Elapsed(since: since ?? Date())
-                    .padding(.leading, Metrics.noteGap)
-                Spacer(minLength: Metrics.gap)
-                RoundButton(symbol: "checkmark", label: "End the note", filled: true, action: model.onFinish)
+            } else if handsFree {
+                RoundButton(symbol: "xmark", label: "Cancel", filled: false, action: model.onCancel)
+            } else {
+                Glyph(symbol: "mic.fill", dim: false)
             }
-            .padding(.leading, Metrics.noteLead)
-            .padding(.trailing, Metrics.inset)
-        } else {
-            dictation(handsFree: handsFree, reading: reading)
+        case .writing:
+            Glyph(symbol: "mic.fill", dim: true)
+        case .done:
+            Glyph(symbol: "checkmark", dim: false)
+        case .offer:
+            EmptyView()
         }
     }
 
-    private func dictation(handsFree: Bool, reading: Bool) -> some View {
-        HStack(spacing: Metrics.gap) {
-            if handsFree {
-                RoundButton(symbol: "xmark", label: "Cancel", filled: false, action: model.onCancel)
-                    .transition(.move(edge: .leading).combined(with: .opacity))
+    /// Right of the camera: the voice, the time, the answer.
+    @ViewBuilder private var right: some View {
+        switch model.mode {
+        case .idle:
+            if model.hovering {
+                // Red under the pointer: the colour of the dot a note shows while it records.
+                IconButton(
+                    symbol: "record.circle", label: "Start Notetaker", hint: "Option-M",
+                    highlighted: model.overNote, tint: Style.record, lit: lit, action: model.onNote
+                )
+            } else {
+                ProgressLine(progress: model.progress ?? 0)
             }
-            VoiceBars(
-                levels: model.levels, pushedAt: model.pushedAt, readingSince: model.readingSince, liveSince: model.liveSince,
-                reading: reading,
-                live: reading || model.live
-            )
-            if handsFree {
-                RoundButton(symbol: "checkmark", label: "Finish", filled: true, action: model.onFinish)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+        case .listening(let handsFree, let note, let since):
+            if note {
+                // A note: for how long, and how to end it. Its words are in the note window; the microphone's bars would show
+                // only one side of a call.
+                HStack(spacing: Metrics.gap) {
+                    Elapsed(since: since)
+                    RoundButton(symbol: "checkmark", label: "End the note", filled: true, action: model.onFinish)
+                }
+            } else {
+                HStack(spacing: Metrics.gap) {
+                    bars(reading: false)
+                    if handsFree {
+                        RoundButton(symbol: "checkmark", label: "Finish", filled: true, action: model.onFinish)
+                    }
+                }
             }
+        case .writing:
+            bars(reading: true)
+        case .done(let words, let seconds):
+            Done(words: words, seconds: seconds)
+        case .offer:
+            EmptyView()
         }
-        .padding(.horizontal, handsFree ? Metrics.inset : Metrics.openEnd)
+    }
+
+    private func bars(reading: Bool) -> some View {
+        VoiceBars(
+            levels: model.levels, lastSlot: model.lastSlot, readingSince: model.readingSince, liveSince: model.liveSince,
+            reading: reading, live: reading || model.live
+        )
     }
 }
 
-/// The open pill's measures. Every width is the sum of what it holds, so no space is left over to spread unevenly.
+/// The island's two sides. In a notch, one at each outer end with the camera between; without one, side by side.
+private struct Sides<Left: View, Right: View>: View {
+    let wings: Overlay.Wings
+    let notch: CGSize?
+    @ViewBuilder let left: Left
+    @ViewBuilder let right: Right
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if wings.left > 0 {
+                left.frame(width: wings.left)
+            }
+            if notch != nil {
+                Spacer(minLength: 0)
+            } else if wings.left > 0 {
+                Spacer(minLength: wings.spacing)
+            }
+            right.frame(width: wings.right, alignment: .trailing)
+        }
+        .padding(.horizontal, wings.inset + Metrics.flare)
+    }
+}
+
+/// The island: flat on top where it meets the screen's edge, flaring into it at the two top corners as the notch does, round
+/// below.
+private struct IslandShape: Shape {
+    var flare: CGFloat
+    var radius: CGFloat
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(flare, radius) }
+        set { (flare, radius) = (newValue.first, newValue.second) }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let flare = min(flare, rect.width / 4, rect.height / 2)
+        let left = rect.minX + flare, right = rect.maxX - flare
+        let radius = max(0, min(radius, (right - left) / 2, rect.height - flare))
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        if flare > 0 {
+            path.addArc(
+                tangent1End: CGPoint(x: left, y: rect.minY), tangent2End: CGPoint(x: left, y: rect.minY + flare), radius: flare
+            )
+        }
+        path.addArc(tangent1End: CGPoint(x: left, y: rect.maxY), tangent2End: CGPoint(x: right, y: rect.maxY), radius: radius)
+        path.addArc(tangent1End: CGPoint(x: right, y: rect.maxY), tangent2End: CGPoint(x: right, y: rect.minY), radius: radius)
+        if flare > 0 {
+            path.addArc(
+                tangent1End: CGPoint(x: right, y: rect.minY), tangent2End: CGPoint(x: rect.maxX, y: rect.minY), radius: flare
+            )
+        }
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// A small white symbol on the island's left: the microphone listening, the check of a dictation written.
+private struct Glyph: View {
+    let symbol: String
+    let dim: Bool
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.white.opacity(dim ? 0.4 : 0.9))
+            .accessibilityHidden(true)
+    }
+}
+
+/// The model's download, on the island's right while it lasts.
+private struct ProgressLine: View {
+    let progress: Double
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.18))
+                Capsule()
+                    .fill(.white.opacity(0.85))
+                    .frame(width: max(geometry.size.height, geometry.size.width * min(max(progress, 0), 1)))
+                    .animation(.easeOut(duration: 0.3), value: progress)
+            }
+        }
+        .frame(height: 4)
+        .accessibilityElement()
+        .accessibilityLabel("Preparing the speech model, \(Int(progress * 100)) percent")
+    }
+}
+
+/// The island's measures. Every width is the sum of what it holds, so no space is left over to spread unevenly.
 ///
-/// - `inset`: a round button's distance from the capsule's edge, the same on every side: (32 - 20) / 2, so the circle sits
-///   concentric in the capsule's end.
-/// - `openEnd`: where the bars begin and end with no button: at the capsule's radius, where its curve ends.
-/// - `gap`: between any two things in the pill.
+/// - `inset`: a round button's distance from the island's edge: (32 - 20) / 2, so it sits centred in the island's height.
+/// - `gap`: between any two things in the island.
+/// - `clearance`: between a wing and the camera, in a notch.
 enum Metrics {
     static let height: CGFloat = 32
     static let button: CGFloat = 20
     static let inset: CGFloat = (height - button) / 2
-    static let openEnd: CGFloat = height / 2
     static let gap: CGFloat = 10
-    static let dot: CGFloat = 7
+    static let clearance: CGFloat = 10
+    static let flare: CGFloat = 6
+    static let radius: CGFloat = 12
     static let elapsed: CGFloat = 40  // "1:02:05" at 11.5 pt: a meeting runs past an hour
-    /// The bars' length: the same in every state, so the voice does not stretch when ✕ and ✓ come in.
+    /// The bars' length: the same in every state, so the voice does not stretch when ✓ comes in.
     static let tone: CGFloat = 24 * 2 + 23 * 2  // Overlay.Model.bars bars, 2 wide, 2 apart
-
-    /// The note's dot sits where the curve of the end centres it.
-    static let noteLead: CGFloat = openEnd - dot / 2
-    static let noteGap: CGFloat = 8
-
-    static func voiceWidth(handsFree: Bool, note: Bool) -> CGFloat {
-        if note { return (noteLead + dot + noteGap + elapsed + gap + button + inset).rounded(.up) }
-        return tone + (handsFree ? 2 * (inset + button + gap) : 2 * openEnd)
-    }
 }
-
 /// Undertone at rest: the small dark bar. While the model downloads, it fills from the left as far as the download has come.
 private struct RestingBar: View {
     let progress: Double?
@@ -681,29 +893,28 @@ private struct RestingBar: View {
 ///
 /// - Waiting (the microphone not yet live): flat, dim dots that only breathe in light. Height is the voice; until there is one,
 ///   nothing grows. When the microphone comes alive the dots light up from the middle out, in a quarter of a second: speak.
-/// - Listening: each bar is a tenth of a second of voice; the row glides by a bar's width between two, at an even, unhurried
-///   pace (40 pt a second), so it scrolls instead of jumping.
-/// - Reading: the bars sink back to dots, and a light runs across them.
+/// - Listening: each bar is a tenth of a second of voice. The row moves on the clock, at an even 40 pt a second, every frame:
+///   a bar comes in at the right a moment after its tenth of a second is over, so it is whole when it shows.
+/// - Reading: the row stops where it was, the bars sink back to dots, and a light runs across them.
 private struct VoiceBars: View {
     let levels: [Float]
-    /// When the newest level came in (system uptime): the row's glide is measured from it.
-    let pushedAt: TimeInterval
+    /// The newest level's slot.
+    let lastSlot: Int
     let readingSince: Date
     let liveSince: Date
     let reading: Bool
     let live: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.displayScale) private var displayScale
 
-    /// How much voice each bar holds, in seconds.
-    static let step: TimeInterval = 0.1
     private static let width: CGFloat = 2
     private static let pitch: CGFloat = 4
     private static let dot: CGFloat = 2
     private static let tallest: CGFloat = 18
+    /// How far behind the clock the row runs, in slots: a buffer late by up to half a slot is still drawn before it shows.
+    private static let delay = 1.5
 
     var body: some View {
-        TimelineView(.animation(paused: reduceMotion && live)) { context in
+        TimelineView(.animation(paused: reduceMotion && live && !reading)) { context in
             Canvas { canvas, size in
                 draw(in: &canvas, size: size, at: context.date)
             }
@@ -724,14 +935,25 @@ private struct VoiceBars: View {
         .accessibilityHidden(true)
     }
 
+    private func level(_ slot: Int) -> Float {
+        let index = levels.count - 1 - (lastSlot - slot)
+        return levels.indices.contains(index) ? levels[index] : 0
+    }
+
     private func draw(in canvas: inout GraphicsContext, size: CGSize, at date: Date) {
-        let count = levels.count
+        let count = Overlay.Model.bars
         let t = date.timeIntervalSinceReferenceDate
-        // The glide: a new level enters one bar to the right and moves into place over one step, on the pixel grid.
-        var glide: CGFloat = 0
-        if live, !reading, !reduceMotion {
-            let progress = min(1, (ProcessInfo.processInfo.systemUptime - pushedAt) / Self.step)
-            glide = (Self.pitch * CGFloat(1 - progress) * displayScale).rounded() / displayScale
+        let step = Overlay.Model.step
+        // The slot at the row's right end: still while waiting, the clock while listening, held where it was while reading.
+        let end: Double
+        if !live {
+            end = 0
+        } else if reading {
+            end = (ProcessInfo.processInfo.systemUptime - max(0, date.timeIntervalSince(readingSince))) / step - Self.delay
+        } else if reduceMotion {
+            end = Double(lastSlot)
+        } else {
+            end = ProcessInfo.processInfo.systemUptime / step - Self.delay
         }
         // Reading: the bars sink over 0.3 s, eased out.
         var sink: Double = 0
@@ -739,8 +961,11 @@ private struct VoiceBars: View {
             let p = min(1, date.timeIntervalSince(readingSince) / 0.3)
             sink = reduceMotion ? 1 : 1 - pow(1 - p, 3)
         }
-        for index in 0..<count {
-            let x = Double(index) / Double(max(count - 1, 1))
+        let span = Double(size.width - Self.width)
+        for slot in (Int(end.rounded(.down)) - count)...(Int(end.rounded(.up)) + 1) {
+            let left = (Double(count - 1) - (end - Double(slot))) * Self.pitch
+            guard left > -Self.width, left < size.width else { continue }
+            let x = min(max(left / span, 0), 1)
             var height = Self.dot
             var opacity = 1.0
             // How far the lighting-up has come to this dot: from the middle out, over a quarter of a second.
@@ -753,7 +978,7 @@ private struct VoiceBars: View {
                 let waiting = 0.16 + 0.2 * breath
                 opacity = live ? waiting + (1 - waiting) * lit : waiting
             } else {
-                let voice = Self.dot + (Self.tallest - Self.dot) * CGFloat(pow(Double(min(max(levels[index], 0), 1)), 0.8))
+                let voice = Self.dot + (Self.tallest - Self.dot) * CGFloat(pow(Double(min(max(level(slot), 0), 1)), 0.8))
                 height = voice + (Self.dot - voice) * CGFloat(sink)
                 if reading, !reduceMotion {
                     // A light running left to right once every 0.9 s, after the bars have sunk.
@@ -763,7 +988,6 @@ private struct VoiceBars: View {
                     opacity = 0.45
                 }
             }
-            let left = CGFloat(index) * Self.pitch + glide
             let rect = CGRect(x: left, y: (size.height - height) / 2, width: Self.width, height: height)
             canvas.fill(Path(roundedRect: rect, cornerRadius: Self.width / 2), with: .color(.white.opacity(opacity)))
         }
@@ -949,26 +1173,21 @@ private struct Done: View {
     let seconds: Double
 
     static let spacing: CGFloat = 6
-    static let check: CGFloat = 10
 
     static func count(_ words: Int) -> String { words == 1 ? "1 word" : "\(words) words" }
     static func time(_ seconds: Double) -> String { String(format: "%.1f s", max(seconds, 0.1)) }
 
-    /// The pill's width for this text: its measured width, the check, the spacing, and the open ends.
+    /// The text's width: its measured words and the spacing between them. The check is on the island's other side.
     @MainActor static func width(words: Int, seconds: Double) -> CGFloat {
         let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         let text = [count(words), "·", time(seconds)]
             .map { ($0 as NSString).size(withAttributes: [.font: font]).width.rounded(.up) }
             .reduce(0, +)
-        return (text + check + 3 * spacing + 2 * Metrics.openEnd).rounded(.up)
+        return (text + 2 * spacing).rounded(.up)
     }
 
     var body: some View {
         HStack(spacing: Self.spacing) {
-            Image(systemName: "checkmark")
-                .font(.system(size: 10, weight: .heavy))
-                .foregroundStyle(.white)
-                .frame(width: Self.check)
             Text(Self.count(words))
                 .foregroundStyle(.white)
             Text("·").foregroundStyle(Style.dim)
@@ -994,7 +1213,10 @@ struct BannerView: View {
     var onAction: () -> Void = {}
     var onClose: () -> Void = {}
 
-    /// The height it takes above the pill, for the panel.
+    /// The widest a line gets.
+    static let widest: CGFloat = 512
+
+    /// The height it takes under the island, for the panel.
     static func height(_ banner: Overlay.Banner) -> CGFloat {
         banner.detail != nil ? Card<EmptyView, EmptyView>.height : banner.action == nil ? 28 : 36
     }
@@ -1045,29 +1267,100 @@ struct BannerView: View {
         .padding(.trailing, banner.action == nil ? 10 : 5)
         .frame(height: Self.height(banner))
         .background(shape.fill(Style.paper))
-        .frame(maxWidth: 540 - 2 * PillView.margin)
+        .frame(maxWidth: Self.widest)
         .shadow(color: .black.opacity(0.4), radius: 12, y: 5)
     }
 }
 
 /// A hairline that runs out as the action's time does.
 private struct IconButton: View {
+    static let width: CGFloat = 42
     let symbol: String
     let label: String
+    let hint: String
     let highlighted: Bool
+    /// The symbol's colour under the pointer.
+    let tint: Color
+    let lit: Namespace.ID
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(.white.opacity(highlighted ? 1 : 0.62))
-                .frame(width: 42, height: 26)
-                .background(Capsule().fill(.white.opacity(highlighted ? 0.13 : 0)))
+                .foregroundStyle(highlighted ? tint : .white.opacity(0.62))
+                .frame(width: Self.width, height: 26)
+                .background {
+                    if highlighted {
+                        Capsule().fill(.white.opacity(0.13)).matchedGeometryEffect(id: "lit", in: lit)
+                    }
+                }
                 .contentShape(Capsule())
         }
         .buttonStyle(PillPress())
         .accessibilityLabel(label)
+        .accessibilityHint(hint)
+    }
+}
+
+/// The line under the open idle island, under the half the pointer is on: what it does and the key that does it without the
+/// pointer. Until the model is ready, the microphone's line says why it cannot dictate yet instead.
+private struct HoverHint: View {
+    /// The most room it takes, for the panel.
+    static let widest: CGFloat = 320
+    static let tallest: CGFloat = 28
+
+    let overNote: Bool
+    let hint: String
+    let hintKey: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Group {
+            if overNote {
+                line("Notetaker", keys: ["⌥", "M"])
+            } else {
+                line(hintKey == nil ? hint : "Dictate", keys: hintKey.map { [$0] } ?? [])
+            }
+        }
+        .id(overNote)
+        .transition(.focus(reduceMotion))
+        .lineLimit(1)
+        .foregroundStyle(.white)
+        .padding(.leading, 11)
+        .padding(.trailing, 6)
+        .frame(height: Self.tallest)
+        .frame(maxWidth: Self.widest)
+        .fixedSize()
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Style.paper))
+        .shadow(color: .black.opacity(0.4), radius: 12, y: 5)
+        .accessibilityHidden(true)
+    }
+
+    private func line(_ title: String, keys: [String]) -> some View {
+        HStack(spacing: 3) {
+            Text(title).font(.system(size: 12, weight: .medium)).padding(.trailing, 5)
+            ForEach(keys, id: \.self) { Keycap(key: $0) }
+        }
+        // Without a key the text keeps the same room on both sides.
+        .padding(.trailing, keys.isEmpty ? 5 : 0)
+    }
+}
+
+/// A key of the keyboard, small: a lighter top with the edge of the key showing below it.
+private struct Keycap: View {
+    let key: String
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+        Text(key)
+            .font(.system(size: 10.5, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.92))
+            .padding(.horizontal, 4)
+            .frame(minWidth: 18, minHeight: 17)
+            .background(shape.fill(Color(white: 0.2)))
+            .background(shape.fill(Color(white: 0.11)).offset(y: 1.5))
+            .padding(.bottom, 1.5)
     }
 }
 

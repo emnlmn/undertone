@@ -239,6 +239,7 @@ final class Controller {
     func preview(_ state: String) {
         overlay.model.hovering = state == "hover" || state == "notehover"
         overlay.model.overNote = state == "notehover"
+        if overlay.model.hovering { overlay.setHint("Dictate", key: "fn") }
         let voice = (0..<Overlay.Model.bars).map { i in Float(0.15 + 0.75 * abs(sin(Double(i) * 0.55) * cos(Double(i) * 0.21))) }
         switch state {
         case "loading": overlay.setProgress(0.42); overlay.show(.idle)
@@ -257,6 +258,7 @@ final class Controller {
         case "writing":
             overlay.show(.listening(handsFree: false, note: false, since: Date()))
             overlay.model.levels = voice
+            overlay.model.lastSlot = Int(ProcessInfo.processInfo.systemUptime / Overlay.Model.step) + 1
             overlay.show(.writing)
         case let done where done.hasPrefix("done"):
             overlay.show(.done(words: Int(done.dropFirst(5)) ?? 23, seconds: 0.18))
