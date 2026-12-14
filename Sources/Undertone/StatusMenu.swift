@@ -2,7 +2,7 @@ import AppKit
 import ServiceManagement
 import UndertoneCore
 
-/// The menu bar item: the state, the recent dictations, the vocabulary, the permissions still missing, Launch at Login, Quit.
+/// The menu bar item: what is missing, the notes, the dictations, the microphone, Settings, Quit.
 /// Built again each time it opens, from what the controller says now.
 @MainActor
 final class StatusMenu: NSObject, NSMenuDelegate {
@@ -25,57 +25,74 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         item.button?.image = image
     }
 
+    /// Opens the menu, as a click on the item does: for "Change" when the microphone heard nothing.
+    func open() {
+        item.button?.performClick(nil)
+    }
+
+    /// As short as it can be: what is wrong, if anything; past notes and the note; the last dictation and the earlier ones;
+    /// the microphone; Settings; Quit. Dictation itself is fn, anywhere, and needs no item.
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
 
-        menu.addItem(disabled(controller.stateLine))
-
+        if let problem = controller.problem { menu.addItem(disabled(problem)) }
         if Permissions.microphone != .authorized {
             menu.addItem(action("Allow Microphone…") { [weak controller] in controller?.askMicrophone() })
         }
         if !Permissions.accessibility {
             menu.addItem(action("Allow Accessibility…") { Permissions.promptAccessibility(); Permissions.openAccessibilitySettings() })
         }
-        if let usage = Permissions.fnUsage, usage != 0 {
-            menu.addItem(action("Set “Press 🌐 key to” to “Do Nothing”…") { Permissions.openKeyboardSettings() })
+        if menu.items.count > 0 { menu.addItem(.separator()) }
+
+        menu.addItem(submenu("Past Notes", notesMenu()))
+        let note = action(controller.isTakingNote ? "Stop Note" : "Start Note") { [weak controller] in controller?.toggleNote() }
+        note.keyEquivalent = "m"
+        note.keyEquivalentModifierMask = .option
+        menu.addItem(note)
+        if controller.isTakingNote {
+            menu.addItem(action("Show Note") { [weak controller] in controller?.showNote() })
         }
 
         menu.addItem(.separator())
-
-        let recent = controller.history.entries.prefix(10)
-        if let last = recent.first {
-            menu.addItem(action("Copy Last Dictation") { Inserter.copy(last.text) })
+        let dictations = Array(controller.history.entries.prefix(20))
+        let last = action("Copy Last Dictation") { if let text = dictations.first?.text { Inserter.copy(text) } }
+        last.isEnabled = !dictations.isEmpty
+        menu.addItem(last)
+        let past = NSMenu()
+        for entry in dictations {
+            let row = action(Self.excerpt(entry.text)) { Inserter.copy(entry.text) }
+            row.toolTip = entry.text
+            past.addItem(row)
         }
-        let recentItem = NSMenuItem(title: "Recent", action: nil, keyEquivalent: "")
-        let sub = NSMenu()
-        if recent.isEmpty {
-            sub.addItem(disabled("Nothing dictated yet"))
-        } else {
-            for entry in recent {
-                let row = action(Self.excerpt(entry.text)) { Inserter.copy(entry.text) }
-                row.toolTip = entry.text
-                sub.addItem(row)
-            }
-            sub.addItem(.separator())
-            sub.addItem(disabled("Click a line to copy it"))
-        }
-        recentItem.submenu = sub
-        menu.addItem(recentItem)
-        menu.addItem(action("Show History File") { NSWorkspace.shared.activateFileViewerSelecting([Paths.history]) })
+        if !dictations.isEmpty { past.addItem(.separator()) }
+        past.addItem(action("Show History File") { NSWorkspace.shared.activateFileViewerSelecting([Paths.history]) })
+        menu.addItem(submenu("Past Dictations", past))
 
-        let note = action(controller.isTakingNote ? "Save Note" : "Start Notetaker") { [weak controller] in controller?.toggleNote() }
-        note.keyEquivalent = "m"
-        note.keyEquivalentModifierMask = NSEvent.ModifierFlags.option
-        menu.addItem(note)
-        menu.addItem(action("Open Notes Folder") {
+        menu.addItem(.separator())
+        menu.addItem(submenu("Microphone", microphoneMenu()))
+        menu.addItem(submenu("Settings", settingsMenu()))
+
+        menu.addItem(.separator())
+        menu.addItem(action("Quit Undertone", key: "q") { NSApp.terminate(nil) })
+    }
+
+    private func notesMenu() -> NSMenu {
+        let list = NSMenu()
+        for note in Notes.recent(10) {
+            list.addItem(action(Self.noteDate(note.date)) { NSWorkspace.shared.open(note.url) })
+        }
+        if list.items.isEmpty { list.addItem(disabled("No notes yet")) }
+        list.addItem(.separator())
+        list.addItem(action("Open Notes Folder") {
             try? FileManager.default.createDirectory(at: Notes.folder, withIntermediateDirectories: true)
             NSWorkspace.shared.open(Notes.folder)
         })
+        return list
+    }
 
-        let microphones = NSMenuItem(title: "Microphone", action: nil, keyEquivalent: "")
+    private func microphoneMenu() -> NSMenu {
         let list = NSMenu()
-        let current = Microphones.current()
-        let automatic = action("Automatic" + (current.map { " (\($0.name))" } ?? "")) { Microphones.chosenUID = nil }
+        let automatic = action("Automatic" + (Microphones.current().map { " (\($0.name))" } ?? "")) { Microphones.chosenUID = nil }
         automatic.state = Microphones.chosenUID == nil ? .on : .off
         list.addItem(automatic)
         list.addItem(.separator())
@@ -85,29 +102,50 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             row.state = Microphones.chosenUID == uid ? .on : .off
             list.addItem(row)
         }
-        microphones.submenu = list
-        menu.addItem(microphones)
+        return list
+    }
 
-        menu.addItem(.separator())
-        menu.addItem(action("Edit Vocabulary…") { NSWorkspace.shared.open(Paths.vocabulary) })
-
+    private func settingsMenu() -> NSMenu {
+        let list = NSMenu()
+        let offers = action("Offer Notes for Calls") { [weak controller] in controller?.offersNotesForCalls.toggle() }
+        offers.state = controller.offersNotesForCalls ? .on : .off
+        list.addItem(offers)
+        let pill = action("Show Pill When Idle") { [weak controller] in controller?.showsPillWhenIdle.toggle() }
+        pill.state = controller.showsPillWhenIdle ? .on : .off
+        list.addItem(pill)
+        let sounds = action("Play Sounds") { Sounds.on.toggle() }
+        sounds.state = Sounds.on ? .on : .off
+        list.addItem(sounds)
         let login = action("Launch at Login") {
             let service = SMAppService.mainApp
             if service.status == .enabled { try? service.unregister() } else { try? service.register() }
         }
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        menu.addItem(login)
+        list.addItem(login)
+        list.addItem(.separator())
+        list.addItem(action("Edit Vocabulary…") { NSWorkspace.shared.open(Paths.vocabulary) })
+        return list
+    }
 
-        let pill = action("Show Pill When Idle") { [weak controller] in
-            guard let controller else { return }
-            controller.showsPillWhenIdle.toggle()
-        }
-        pill.state = controller.showsPillWhenIdle ? .on : .off
-        menu.addItem(pill)
+    private func submenu(_ title: String, _ menu: NSMenu) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.submenu = menu
+        return item
+    }
 
-        menu.addItem(.separator())
-        menu.addItem(disabled("Hold fn to dictate · double-tap fn or click the pill for hands-free · Esc cancels"))
-        menu.addItem(action("Quit Undertone", key: "q") { NSApp.terminate(nil) })
+    private static let noteFormat: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_GB")
+        f.dateFormat = "d MMMM, HH:mm"
+        return f
+    }()
+
+    /// "Today, 17:42", "Yesterday, 09:10", "12 December, 14:00".
+    private static func noteDate(_ date: Date) -> String {
+        let text = noteFormat.string(from: date)
+        let calendar = Calendar.current
+        guard calendar.isDateInToday(date) || calendar.isDateInYesterday(date) else { return text }
+        return (calendar.isDateInToday(date) ? "Today" : "Yesterday") + text[text.firstIndex(of: ",")!...]
     }
 
     private static func excerpt(_ text: String) -> String {

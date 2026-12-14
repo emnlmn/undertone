@@ -17,6 +17,14 @@ final class Recorder: @unchecked Sendable {
     var onLevel: (@Sendable (Float) -> Void)?
     /// Called on the audio thread with the first buffer after each start: the microphone is live.
     var onLive: (@Sendable () -> Void)?
+    /// Called on the audio thread with each piece of 16 kHz mono audio, for the Notetaker, which reads as it goes.
+    var onChunk: (@Sendable ([Float]) -> Void)?
+    /// Whether `stop` hands back everything heard. A note keeps nothing here: an hour would be 230 MB.
+    let keepsSamples: Bool
+
+    init(keepsSamples: Bool = true) {
+        self.keepsSamples = keepsSamples
+    }
 
     private let queue = DispatchQueue(label: "Undertone.recorder", qos: .userInteractive)
     private let lock = NSLock()
@@ -101,13 +109,15 @@ final class Recorder: @unchecked Sendable {
         }
         guard error == nil, let data = out.floatChannelData, out.frameLength > 0 else { return }
         let chunk = UnsafeBufferPointer(start: data[0], count: Int(out.frameLength))
+        let keeps = keepsSamples
         let first = lock.withLock {
-            samples.append(contentsOf: chunk)
+            if keeps { samples.append(contentsOf: chunk) }
             defer { live = true }
             return !live
         }
         if first { onLive?() }
         onLevel?(Level.meter(chunk))
+        onChunk?(Array(chunk))
     }
 }
 

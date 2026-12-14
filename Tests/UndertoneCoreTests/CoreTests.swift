@@ -66,6 +66,18 @@ import Testing
         #expect(Insertion.text(from: " \n ") == nil)
     }
 
+    @Test func readsFromTheFirstWord() {
+        let samples = (0..<16_000).map(Float.init)  // one second, 4 windows of 4000
+        // No window sounds like a voice: nothing to read.
+        #expect(Insertion.fromFirstWord(samples, voice: [0.1, 0.2, 0.3, 0.1], window: 4000, sampleRate: 16_000) == nil)
+        // The voice begins in the third window: from 0.3 s before it.
+        let read = Insertion.fromFirstWord(samples, voice: [0.1, 0.2, 0.9, 0.8], window: 4000, sampleRate: 16_000)
+        #expect(read?.first == Float(8000 - 4800))
+        #expect(read?.count == 16_000 - 3200)
+        // A voice from the start is read whole.
+        #expect(Insertion.fromFirstWord(samples, voice: [0.7, 0.2], window: 4000, sampleRate: 16_000)?.count == 16_000)
+    }
+
     @Test func tooShortIsNotADictation() {
         #expect(!Insertion.isLongEnough(sampleCount: 3000, sampleRate: 16000))
         #expect(Insertion.isLongEnough(sampleCount: 8000, sampleRate: 16000))

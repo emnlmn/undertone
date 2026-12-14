@@ -1,6 +1,7 @@
 import AppKit
 import Observation
 import SwiftUI
+import UndertoneCore
 
 /// The pill at the bottom centre of the screen, and the line above it: a dark capsule, small at rest.
 ///
@@ -24,22 +25,26 @@ final class Overlay {
         case listening(handsFree: Bool, note: Bool, since: Date)
         case writing
         case done(words: Int, seconds: Double)
+        /// A call may have begun: the pill opens into the offer to take notes. `title` says what was seen ("Call on Zoom",
+        /// "Mic on in Chrome").
+        case offer(title: String)
     }
 
+    /// A line above the pill. With `detail` it is an alert: what went wrong and why, with ✕.
     struct Banner: Equatable {
         let id = UUID()
         var text: String
         var key: String?
+        var detail: String?
         var action: String?
-        var closable = false
-        /// When the action stops working, and how long it lasted: drawn as a line running out under the action.
-        var deadline: Date?
-        var duration: TimeInterval = 0
+        /// An alert's time, run out by the ring around its ✕.
+        var ends: Date?
+        var seconds: TimeInterval = 0
     }
 
     @Observable @MainActor
     final class Model {
-        static let bars = 19
+        static let bars = 24
         var mode: Mode = .idle
         var hovering = false
         /// Under the pointer, on the open idle pill: the Notetaker's half rather than the microphone's.
@@ -50,7 +55,22 @@ final class Overlay {
         var banner: Banner?
         /// The model's download and preparation, 0...1, while it lasts.
         var progress: Double?
+        /// The icon of the app in the call, while the pill offers to take notes.
+        var offerIcon: NSImage?
+        var onTakeNotes: () -> Void = {}
+        var onDecline: () -> Void = {}
+        /// When the offer closes by itself, and how long it lasts; while the pointer is on it, the share of time left, frozen.
+        var offerDeadline: Date?
+        var offerDuration: TimeInterval = 12
+        var offerFrozen: Double?
+        var offerLine = ""
         var levels = [Float](repeating: 0, count: bars)
+        /// When the newest level came in, for the bars' glide.
+        var pushedAt: TimeInterval = 0
+        /// When the voice stopped and its reading began, for the bars' sinking.
+        var readingSince = Date()
+        /// When the microphone gave its first sound, for the bars lighting up.
+        var liveSince = Date.distantPast
         /// Whether the microphone has sent its first sound since the dictation opened. Until then the bars breathe as dots.
         var live = false
 
@@ -63,7 +83,7 @@ final class Overlay {
     }
 
     /// The SwiftUI view's fixed size: room for the widest line and the open pill with the line above it.
-    static let canvas = CGSize(width: 600, height: 160)
+    static let canvas = CGSize(width: 600, height: 200)
 
     /// The capsule's size in each state. The panel follows it.
     static func pillSize(_ mode: Mode, hovering: Bool) -> CGSize {
@@ -73,6 +93,8 @@ final class Overlay {
             CGSize(width: Metrics.voiceWidth(handsFree: handsFree, note: note), height: Metrics.height)
         case .writing: CGSize(width: Metrics.voiceWidth(handsFree: false, note: false), height: Metrics.height)
         case .done(let words, let seconds): CGSize(width: Done.width(words: words, seconds: seconds), height: Metrics.height)
+        // The offer is a card above the pill; the pill stays at rest under it.
+        case .offer: CGSize(width: 40, height: 8)
         }
     }
 
@@ -117,6 +139,12 @@ final class Overlay {
         hover.hotRect = { [weak self, weak hover] in
             guard let self, let hover else { return .zero }
             let pill = Self.pillSize(self.model.mode, hovering: self.model.hovering)
+            if case .offer = self.model.mode {
+                return NSRect(
+                    x: (hover.bounds.width - Offer.size.width) / 2, y: PillView.margin,
+                    width: Offer.size.width, height: pill.height + PillView.gap + Offer.size.height
+                ).insetBy(dx: -4, dy: -4)
+            }
             return NSRect(
                 x: (hover.bounds.width - pill.width) / 2, y: PillView.margin,
                 width: pill.width, height: pill.height
@@ -126,6 +154,7 @@ final class Overlay {
             guard let self, self.model.hovering != inside else { return }
             self.model.hovering = inside
             if !inside { self.model.overNote = false }
+            self.holdOffer(inside)
             self.refresh()
         }
         hover.onMove = { [weak self] fraction in
@@ -152,6 +181,7 @@ final class Overlay {
 
     func show(_ mode: Mode) {
         doneWork?.cancel()
+        if mode == .writing, model.mode != .writing { model.readingSince = Date() }
         switch (model.mode, mode) {
         case (.listening, .listening), (.listening, .writing), (.writing, .writing):
             break  // the same trace goes on: from the voice to its reading
@@ -170,6 +200,67 @@ final class Overlay {
     }
 
     /// "✓ 23 words · 0.2 s" for a moment, then the bar.
+    /// The pill opens into the offer to take notes, for `seconds`, then closes again on its own. Its time runs out under
+    /// the button, and stops while the pointer is on the pill. `decline` is ✕, not the time running out.
+    func offer(
+        _ title: String, line: String, icon: NSImage?, for seconds: TimeInterval = 12,
+        take: @escaping () -> Void, decline: @escaping () -> Void
+    ) {
+        guard model.mode == .idle else { return }
+        doneWork?.cancel()
+        model.offerIcon = icon
+        model.offerLine = line
+        model.onTakeNotes = { [weak self] in
+            self?.endOffer()
+            take()
+        }
+        model.onDecline = { [weak self] in
+            self?.endOffer()
+            decline()
+        }
+        model.offerDuration = seconds
+        model.offerFrozen = nil
+        show(.offer(title: title))
+        runOffer(for: seconds)
+        // VoiceOver hears it: the pill never takes the focus, so nothing else would tell it.
+        NSAccessibility.post(
+            element: NSApp as Any, notification: .announcementRequested,
+            userInfo: [.announcement: "\(title). Take notes with Option M.", .priority: NSAccessibilityPriorityLevel.high.rawValue]
+        )
+    }
+
+    private func runOffer(for seconds: TimeInterval) {
+        doneWork?.cancel()
+        model.offerDeadline = Date().addingTimeInterval(seconds)
+        let work = DispatchWorkItem { [weak self] in self?.endOffer() }
+        doneWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
+
+    /// The pointer on the offer stops its time; leaving gives back what was left, never less than three seconds.
+    private func holdOffer(_ held: Bool) {
+        guard case .offer = model.mode, let deadline = model.offerDeadline else { return }
+        if held {
+            doneWork?.cancel()
+            model.offerFrozen = max(0, deadline.timeIntervalSinceNow) / model.offerDuration
+        } else if let frozen = model.offerFrozen {
+            model.offerFrozen = nil
+            let left = max(3, frozen * model.offerDuration)
+            model.offerDuration = left / max(frozen, 0.01)
+            runOffer(for: left)
+        }
+    }
+
+    /// The offer goes away (its call ended before an answer).
+    func withdrawOffer() { endOffer() }
+
+    private func endOffer() {
+        guard case .offer = model.mode else { return }
+        model.offerDeadline = nil
+        model.offerFrozen = nil
+        show(.idle)
+    }
+
     func showDone(words: Int, seconds: Double) {
         show(.done(words: words, seconds: seconds))
         let work = DispatchWorkItem { [weak self] in
@@ -182,14 +273,14 @@ final class Overlay {
 
     /// A sentence over the pill for `seconds`, with an optional action and close button. An action's time runs out under it.
     func banner(
-        _ text: String, key: String? = nil, action: (title: String, run: () -> Void)? = nil, closable: Bool = false,
-        for seconds: TimeInterval = 3
+        _ text: String, detail: String? = nil, key: String? = nil,
+        action: (title: String, run: () -> Void)? = nil, for seconds: TimeInterval = 3
     ) {
         bannerWork?.cancel()
         bannerAction = action?.run
         model.banner = Banner(
-            text: text, key: key, action: action?.title, closable: closable,
-            deadline: action == nil ? nil : Date().addingTimeInterval(seconds), duration: seconds
+            text: text, key: key, detail: detail, action: action?.title,
+            ends: Date().addingTimeInterval(seconds), seconds: seconds
         )
         refresh()
         let work = DispatchWorkItem { [weak self] in self?.dismissBanner() }
@@ -214,6 +305,7 @@ final class Overlay {
     func setLive() {
         guard case .listening = model.mode, !model.live else { return }
         model.live = true
+        model.liveSince = Date()
     }
 
     func setProgress(_ progress: Double?) {
@@ -225,10 +317,11 @@ final class Overlay {
         guard case .listening = model.mode, model.live else { return }
         pendingLevel = max(pendingLevel, level)
         let now = ProcessInfo.processInfo.systemUptime
-        guard now - lastLevelAt >= 0.05 else { return }
+        guard now - lastLevelAt >= VoiceBars.step else { return }
         lastLevelAt = now
         model.levels.removeFirst()
         model.levels.append(pendingLevel)
+        model.pushedAt = now
         pendingLevel = 0
     }
 
@@ -243,9 +336,12 @@ final class Overlay {
         }
         let pill = Self.pillSize(model.mode, hovering: model.hovering)
         var size = NSSize(width: max(pill.width + 2 * PillView.margin, 84), height: max(pill.height, 14) + 2 * PillView.margin)
-        if model.banner != nil {
+        if case .offer = model.mode {
+            size.width = max(size.width, Offer.size.width + 2 * PillView.margin)
+            size.height += PillView.gap + Offer.size.height + 16
+        } else if let banner = model.banner {
             size.width = max(size.width, 540)
-            size.height += 40
+            size.height += BannerView.height(banner) + PillView.gap + 12
         } else if idle && model.hovering {
             size.width = max(size.width, 260)
             size.height += 40
@@ -363,6 +459,10 @@ private enum Style {
     /// A rim one physical pixel wide: 0.5 pt on a Retina screen, 1 pt at 1x. A fixed 0.5 pt is half a pixel at 1x and blurs away.
     static func hairline(_ scale: CGFloat) -> CGFloat { 1 / max(scale, 1) }
     static let dim = Color.white.opacity(0.56)
+    /// The cards' ground: darker than the pill, flat, with no rim.
+    static let paper = Color(white: 0.02)
+    /// The answer's fill in a card: a warm off-white, softer than paper white on near-black.
+    static let light = Color(red: 0.93, green: 0.92, blue: 0.89)
     static let record = Color(red: 1, green: 0.27, blue: 0.23)
     /// The capsule's change of shape: quick, settling without a bounce.
     static let shape = Animation.spring(response: 0.3, dampingFraction: 0.86)
@@ -391,13 +491,15 @@ private extension AnyTransition {
 private struct PillView: View {
     /// Room around the capsule in the panel, for its shadow.
     static let margin: CGFloat = 14
+    /// Between the line above the pill and the pill.
+    static let gap: CGFloat = 8
 
     let model: Overlay.Model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: Self.gap) {
             Spacer(minLength: 0)
             line
             pill
@@ -412,7 +514,13 @@ private struct PillView: View {
 
     // The line above the pill: a banner, or the hint of the open idle pill.
     @ViewBuilder private var line: some View {
-        if let banner = model.banner {
+        if case .offer(let title) = model.mode {
+            Offer(
+                title: title, line: model.offerLine, icon: model.offerIcon, deadline: model.offerDeadline,
+                duration: model.offerDuration, frozen: model.offerFrozen, take: model.onTakeNotes, decline: model.onDecline
+            )
+            .transition(reduceMotion ? .opacity : .scale(scale: 0.94, anchor: .bottom).combined(with: .opacity))
+        } else if let banner = model.banner {
             BannerView(banner: banner, onAction: model.onBannerAction, onClose: model.onBannerClose)
                 .id(banner.id)
                 .transition(.focus(reduceMotion))
@@ -449,6 +557,7 @@ private struct PillView: View {
         case .idle: model.hovering ? .buttons : .bar
         case .listening, .writing: .voice
         case .done: .done
+        case .offer: .bar
         }
     }
 
@@ -474,27 +583,47 @@ private struct PillView: View {
 
             case .done(let words, let seconds):
                 Done(words: words, seconds: seconds)
+
+            case .offer:
+                RestingBar(progress: nil)
             }
         }
         .id(face)
         .transition(.focus(reduceMotion))
     }
 
+    @ViewBuilder
     private func voice(handsFree: Bool, note: Bool, since: Date?, reading: Bool) -> some View {
+        if note, !reading {
+            // A note: that it records, for how long, and how to end it. Its words are in the note window; the microphone's
+            // bars would show only one side of a call.
+            HStack(spacing: 0) {
+                RecordDot()
+                Elapsed(since: since ?? Date())
+                    .padding(.leading, Metrics.noteGap)
+                Spacer(minLength: Metrics.gap)
+                RoundButton(symbol: "checkmark", label: "End the note", filled: true, action: model.onFinish)
+            }
+            .padding(.leading, Metrics.noteLead)
+            .padding(.trailing, Metrics.inset)
+        } else {
+            dictation(handsFree: handsFree, reading: reading)
+        }
+    }
+
+    private func dictation(handsFree: Bool, reading: Bool) -> some View {
         HStack(spacing: Metrics.gap) {
             if handsFree {
                 RoundButton(symbol: "xmark", label: "Cancel", filled: false, action: model.onCancel)
                     .transition(.move(edge: .leading).combined(with: .opacity))
             }
-            if note {
-                RecordDot().transition(.opacity)
-            }
-            VoiceBars(levels: model.levels, reading: reading, live: reading || model.live)
-            if note, let since {
-                Elapsed(since: since).transition(.opacity)
-            }
+            VoiceBars(
+                levels: model.levels, pushedAt: model.pushedAt, readingSince: model.readingSince, liveSince: model.liveSince,
+                reading: reading,
+                live: reading || model.live
+            )
             if handsFree {
-                RoundButton(symbol: "checkmark", label: note ? "Save the note" : "Finish", filled: true, action: model.onFinish)
+                RoundButton(symbol: "checkmark", label: "Finish", filled: true, action: model.onFinish)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
@@ -515,15 +644,17 @@ enum Metrics {
     static let openEnd: CGFloat = height / 2
     static let gap: CGFloat = 10
     static let dot: CGFloat = 7
-    static let elapsed: CGFloat = 32
+    static let elapsed: CGFloat = 40  // "1:02:05" at 11.5 pt: a meeting runs past an hour
     /// The bars' length: the same in every state, so the voice does not stretch when ✕ and ✓ come in.
-    static let tone: CGFloat = 19 * 3 + 18 * 2  // Overlay.Model.bars bars, 3 wide, 2 apart
+    static let tone: CGFloat = 24 * 2 + 23 * 2  // Overlay.Model.bars bars, 2 wide, 2 apart
+
+    /// The note's dot sits where the curve of the end centres it.
+    static let noteLead: CGFloat = openEnd - dot / 2
+    static let noteGap: CGFloat = 8
 
     static func voiceWidth(handsFree: Bool, note: Bool) -> CGFloat {
-        var width = tone
-        if handsFree { width += 2 * (inset + button + gap) } else { width += 2 * openEnd }
-        if note { width += dot + gap + elapsed + gap }
-        return width
+        if note { return (noteLead + dot + noteGap + elapsed + gap + button + inset).rounded(.up) }
+        return tone + (handsFree ? 2 * (inset + button + gap) : 2 * openEnd)
     }
 }
 
@@ -546,44 +677,96 @@ private struct RestingBar: View {
     }
 }
 
-/// The voice: one white bar for every 50 ms of the last second, tall where you are loud, the newest on the right.
-/// While the model reads, the bars stop and dim, and a light runs over them. Before the microphone's first sound they are dots that
-/// breathe out from the middle: the pill is open, the microphone is still coming up.
+/// The voice, drawn in one pass: a row of bars that slides left as the voice comes in at the right, the oldest fading out.
+///
+/// - Waiting (the microphone not yet live): flat, dim dots that only breathe in light. Height is the voice; until there is one,
+///   nothing grows. When the microphone comes alive the dots light up from the middle out, in a quarter of a second: speak.
+/// - Listening: each bar is a tenth of a second of voice; the row glides by a bar's width between two, at an even, unhurried
+///   pace (40 pt a second), so it scrolls instead of jumping.
+/// - Reading: the bars sink back to dots, and a light runs across them.
 private struct VoiceBars: View {
     let levels: [Float]
+    /// When the newest level came in (system uptime): the row's glide is measured from it.
+    let pushedAt: TimeInterval
+    let readingSince: Date
+    let liveSince: Date
     let reading: Bool
     let live: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
+
+    /// How much voice each bar holds, in seconds.
+    static let step: TimeInterval = 0.1
+    private static let width: CGFloat = 2
+    private static let pitch: CGFloat = 4
+    private static let dot: CGFloat = 2
+    private static let tallest: CGFloat = 18
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: (live && !reading) || reduceMotion)) { context in
-            HStack(alignment: .center, spacing: 2) {
-                ForEach(levels.indices, id: \.self) { index in
-                    Capsule()
-                        .fill(.white)
-                        .frame(width: 3, height: 3 + 15 * CGFloat(levels[index]))
-                        .opacity(opacity(index, at: context.date))
-                }
+        TimelineView(.animation(paused: reduceMotion && live)) { context in
+            Canvas { canvas, size in
+                draw(in: &canvas, size: size, at: context.date)
             }
         }
         .frame(width: Metrics.tone, height: 20)
-        .animation(.easeOut(duration: 0.08), value: levels)
+        // The oldest voice fades out on the left; the newest slides in under a short fade on the right.
+        .mask {
+            LinearGradient(
+                stops: [
+                    .init(color: .white.opacity(0.12), location: 0),
+                    .init(color: .white, location: 0.45),
+                    .init(color: .white, location: 0.93),
+                    .init(color: .white.opacity(0), location: 1),
+                ],
+                startPoint: .leading, endPoint: .trailing
+            )
+        }
         .accessibilityHidden(true)
     }
 
-    /// Waiting: a slow wave out from the middle. Listening: the oldest bars fainter. Reading: dim, with a light running left to
-    /// right once every 0.8 s.
-    private func opacity(_ index: Int, at date: Date) -> Double {
-        let x = Double(index) / Double(max(levels.count - 1, 1))
-        if !live {
-            guard !reduceMotion else { return 0.35 }
-            let phase = date.timeIntervalSinceReferenceDate / 1.1 - abs(x - 0.5) * 1.2
-            return 0.2 + 0.45 * (0.5 + 0.5 * cos(phase * 2 * .pi))
+    private func draw(in canvas: inout GraphicsContext, size: CGSize, at date: Date) {
+        let count = levels.count
+        let t = date.timeIntervalSinceReferenceDate
+        // The glide: a new level enters one bar to the right and moves into place over one step, on the pixel grid.
+        var glide: CGFloat = 0
+        if live, !reading, !reduceMotion {
+            let progress = min(1, (ProcessInfo.processInfo.systemUptime - pushedAt) / Self.step)
+            glide = (Self.pitch * CGFloat(1 - progress) * displayScale).rounded() / displayScale
         }
-        guard reading else { return 0.45 + 0.55 * min(1, x * 2) }
-        guard !reduceMotion else { return 0.4 }
-        let light = -0.2 + 1.4 * date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.8) / 0.8
-        return 0.35 + 0.65 * max(0, 1 - abs(x - light) / 0.18)
+        // Reading: the bars sink over 0.3 s, eased out.
+        var sink: Double = 0
+        if reading {
+            let p = min(1, date.timeIntervalSince(readingSince) / 0.3)
+            sink = reduceMotion ? 1 : 1 - pow(1 - p, 3)
+        }
+        for index in 0..<count {
+            let x = Double(index) / Double(max(count - 1, 1))
+            var height = Self.dot
+            var opacity = 1.0
+            // How far the lighting-up has come to this dot: from the middle out, over a quarter of a second.
+            let lit = live && !reading
+                ? (reduceMotion ? 1 : min(1, max(0, date.timeIntervalSince(liveSince) / 0.25 * 1.6 - abs(x - 0.5) * 1.6)))
+                : 1
+            if !live || lit < 1 {
+                // Waiting: the row breathes, all of it nearly together, every 1.6 s; nothing moves up or down.
+                let breath = reduceMotion ? 0.5 : 0.5 + 0.5 * sin((t / 1.6 - abs(x - 0.5) * 0.15) * 2 * .pi)
+                let waiting = 0.16 + 0.2 * breath
+                opacity = live ? waiting + (1 - waiting) * lit : waiting
+            } else {
+                let voice = Self.dot + (Self.tallest - Self.dot) * CGFloat(pow(Double(min(max(levels[index], 0), 1)), 0.8))
+                height = voice + (Self.dot - voice) * CGFloat(sink)
+                if reading, !reduceMotion {
+                    // A light running left to right once every 0.9 s, after the bars have sunk.
+                    let light = -0.25 + 1.5 * t.truncatingRemainder(dividingBy: 0.9) / 0.9
+                    opacity = 1 - sink * (0.62 - 0.62 * max(0, 1 - abs(x - light) / 0.2))
+                } else if reading {
+                    opacity = 0.45
+                }
+            }
+            let left = CGFloat(index) * Self.pitch + glide
+            let rect = CGRect(x: left, y: (size.height - height) / 2, width: Self.width, height: height)
+            canvas.fill(Path(roundedRect: rect, cornerRadius: Self.width / 2), with: .color(.white.opacity(opacity)))
+        }
     }
 }
 
@@ -610,16 +793,157 @@ private struct Elapsed: View {
     var body: some View {
         TimelineView(.periodic(from: since, by: 1)) { context in
             let seconds = max(0, Int(context.date.timeIntervalSince(since)))
-            Text(String(format: "%d:%02d", seconds / 60, seconds % 60))
+            Text(MeetingTranscript.clock(Double(seconds)))
                 .font(.system(size: 11.5, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(Style.dim)
-                .frame(width: Metrics.elapsed, alignment: .trailing)
+                .frame(width: Metrics.elapsed, alignment: .leading)
         }
     }
 }
 
 /// "✓ 23 words · 0.2 s": the text went in, and how fast the Mac read it.
+/// The card above the pill, flat as paper: near-black, no rim, a mark and a title with ✕ in a ring that runs out with the
+/// card's time, the sentence under them, the answers on the right. The offer of a call and every alert use it.
+struct Card<Mark: View, Actions: View>: View {
+    let title: String
+    let detail: String
+    var deadline: Date?
+    var duration: TimeInterval = 0
+    /// The share of time left, held still while the pointer is on the card.
+    var frozen: Double?
+    /// Whether there is an answer beside ✕: without one the card ends under its sentence.
+    var answered = true
+    let close: () -> Void
+    @ViewBuilder let mark: Mark
+    @ViewBuilder let actions: Actions
+
+    static var width: CGFloat { 340 }
+    /// The most it takes: two lines of detail and a row of answers.
+    static var height: CGFloat { 12 + 28 + 6 + 34 + 14 + 30 + 14 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                mark
+                Text(title)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Spacer(minLength: 12)
+                CloseRing(deadline: deadline, duration: duration, frozen: frozen, action: close)
+            }
+            .frame(height: 28)
+            Text(detail)
+                .font(.system(size: 13))
+                .foregroundStyle(.white.opacity(0.6))
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 6)
+                .padding(.trailing, 24)
+            if answered {
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    actions
+                }
+                .padding(.top, 14)
+            }
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 12)
+        .padding(.top, 12)
+        .padding(.bottom, 14)
+        .frame(width: Self.width)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Style.paper))
+        .shadow(color: .black.opacity(0.4), radius: 16, y: 6)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// ✕ in a ring; the ring is the card's time, running out.
+private struct CloseRing: View {
+    let deadline: Date?
+    let duration: TimeInterval
+    let frozen: Double?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                Circle().strokeBorder(.white.opacity(0.22), lineWidth: 1.5)
+                if let deadline, duration > 0 {
+                    TimelineView(.animation(minimumInterval: 1 / 30, paused: frozen != nil)) { context in
+                        let left = frozen ?? max(0, min(1, deadline.timeIntervalSince(context.date) / duration))
+                        Circle()
+                            .inset(by: 0.75)
+                            .trim(from: 0, to: left)
+                            .stroke(.white.opacity(0.85), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                    }
+                }
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.white)
+            }
+            .frame(width: 28, height: 28)
+            .contentShape(Circle())
+        }
+        .buttonStyle(PillPress())
+        .accessibilityLabel("Dismiss")
+    }
+}
+
+/// An answer in a card: off-white, dark text.
+private struct CardButton: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(.black)
+            .padding(.horizontal, 12)
+            .frame(height: 30)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Style.light))
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+}
+
+/// The offer to take notes of a call: the app's icon and what was seen, the question, one answer. ✕ is "not now".
+private struct Offer: View {
+    let title: String
+    let line: String
+    let icon: NSImage?
+    let deadline: Date?
+    let duration: TimeInterval
+    let frozen: Double?
+    let take: () -> Void
+    let decline: () -> Void
+
+    static var size: CGSize { CGSize(width: Card<EmptyView, EmptyView>.width, height: Card<EmptyView, EmptyView>.height) }
+
+    var body: some View {
+        Card(title: title, detail: line, deadline: deadline, duration: duration, frozen: frozen, close: decline) {
+            Group {
+                if let icon {
+                    Image(nsImage: icon).resizable().interpolation(.high)
+                } else {
+                    Image(systemName: "video.fill").foregroundStyle(.white)
+                }
+            }
+            .frame(width: 18, height: 18)
+            .accessibilityHidden(true)
+        } actions: {
+            Button(action: take) {
+                HStack(spacing: 6) {
+                    Text("Take notes")
+                    Text("⌥M").fontWeight(.heavy).foregroundStyle(.black.opacity(0.55))
+                }
+                .modifier(CardButton())
+            }
+            .buttonStyle(PillPress())
+            .accessibilityLabel("Take notes, Option M")
+        }
+    }
+}
+
 private struct Done: View {
     let words: Int
     let seconds: Double
@@ -660,94 +984,73 @@ private struct Done: View {
 }
 
 /// A line over the pill: its text, a key cap, an action with its time running out under it, a close button.
-private struct BannerView: View {
+/// What is said above the pill, in the form its content asks for:
+///
+/// - a tip, nothing to do: "Dictate **fn**", "Using AirPods";
+/// - a toast, one thing to do: "Transcript cancelled  [Undo]";
+/// - an alert, something went wrong: a card with a red mark, the reason, ✕, and the way out if there is one.
+struct BannerView: View {
     let banner: Overlay.Banner
     var onAction: () -> Void = {}
     var onClose: () -> Void = {}
-    @Environment(\.displayScale) private var displayScale
+
+    /// The height it takes above the pill, for the panel.
+    static func height(_ banner: Overlay.Banner) -> CGFloat {
+        banner.detail != nil ? Card<EmptyView, EmptyView>.height : banner.action == nil ? 28 : 36
+    }
 
     var body: some View {
-        HStack(spacing: 6) {
-            HStack(spacing: 7) {
-                Text(banner.text)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white)
-                if let key = banner.key {
-                    Text(key)
-                        .font(.system(size: 11, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1.5)
-                        .background(RoundedRectangle(cornerRadius: 4.5).fill(.white.opacity(0.14)))
-                }
+        if let detail = banner.detail {
+            Card(
+                title: banner.text, detail: detail, deadline: banner.ends, duration: banner.seconds,
+                answered: banner.action != nil, close: onClose
+            ) {
+                Image(systemName: "exclamationmark.circle")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Style.record)
+            } actions: {
                 if let action = banner.action {
-                    Button(action: onAction) {
-                        Text(action)
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(RoundedRectangle(cornerRadius: 7).fill(.white.opacity(0.15)))
-                            .overlay(alignment: .bottom) {
-                                if let deadline = banner.deadline, banner.duration > 0 {
-                                    Countdown(deadline: deadline, duration: banner.duration)
-                                        .padding(.horizontal, 3)
-                                        .padding(.bottom, 1)
-                                }
-                            }
-                            .contentShape(RoundedRectangle(cornerRadius: 7))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(action)
+                    Button(action: onAction) { Text(action).modifier(CardButton()) }
+                        .buttonStyle(PillPress())
                 }
             }
-            .padding(.leading, 12)
-            .padding(.trailing, banner.action == nil ? 12 : 4)
-            .padding(.vertical, banner.action == nil ? 6.5 : 4)
-            .background(Capsule().fill(Style.fill))
-            .overlay(Capsule().strokeBorder(Style.stroke, lineWidth: Style.hairline(displayScale)))
+        } else {
+            line
+        }
+    }
 
-            if banner.closable {
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.85))
-                        .frame(width: 25, height: 25)
-                        .background(Circle().fill(Style.fill))
-                        .overlay(Circle().strokeBorder(Style.stroke, lineWidth: Style.hairline(displayScale)))
-                        .contentShape(Circle())
+    private var line: some View {
+        let shape = RoundedRectangle(cornerRadius: banner.action == nil ? 9 : 12, style: .continuous)
+        return HStack(spacing: 5) {
+            Text(banner.text).font(.system(size: banner.action == nil ? 12 : 13, weight: .medium))
+            if let key = banner.key {
+                Text(key).font(.system(size: 12, weight: .heavy))
+            }
+            if let action = banner.action {
+                Button(action: onAction) {
+                    Text(action)
+                        .font(.system(size: 13, weight: .medium))
+                        .padding(.horizontal, 11)
+                        .frame(height: 26)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.12)))
+                        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Dismiss")
+                .buttonStyle(PillPress())
+                .padding(.leading, 9)
             }
         }
+        .foregroundStyle(.white)
         .lineLimit(1)
-        // Never wider than the panel (540) less the room for the shadow: a long error or microphone name is cut at its end
-        // instead of losing the capsule's rounded ends at the panel's edges.
+        .padding(.leading, banner.action == nil ? 10 : 14)
+        .padding(.trailing, banner.action == nil ? 10 : 5)
+        .frame(height: Self.height(banner))
+        .background(shape.fill(Style.paper))
         .frame(maxWidth: 540 - 2 * PillView.margin)
-        .shadow(color: .black.opacity(0.32), radius: 7, y: 3)
+        .shadow(color: .black.opacity(0.4), radius: 12, y: 5)
     }
 }
 
 /// A hairline that runs out as the action's time does.
-private struct Countdown: View {
-    let deadline: Date
-    let duration: TimeInterval
-
-    var body: some View {
-        GeometryReader { geometry in
-            TimelineView(.animation(minimumInterval: 1 / 30)) { context in
-                let left = max(0, min(1, deadline.timeIntervalSince(context.date) / duration))
-                Capsule()
-                    .fill(.white.opacity(0.42))
-                    .frame(width: geometry.size.width * left, height: 1.5)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .frame(height: 1.5)
-    }
-}
-
 private struct IconButton: View {
     let symbol: String
     let label: String
@@ -763,7 +1066,7 @@ private struct IconButton: View {
                 .background(Capsule().fill(.white.opacity(highlighted ? 0.13 : 0)))
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PillPress())
         .accessibilityLabel(label)
     }
 }
@@ -781,9 +1084,34 @@ private struct RoundButton: View {
                 .foregroundStyle(filled ? Color.black : Color.white.opacity(0.85))
                 .frame(width: 20, height: 20)
                 .background(Circle().fill(filled ? Color.white : Color.white.opacity(0.15)))
+                // A 24 pt target in a 20 pt circle: easy to hit with a pointer in motion, same layout.
+                .padding(2)
                 .contentShape(Circle())
+                .padding(-2)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PillPress())
         .accessibilityLabel(label)
+    }
+}
+
+/// A press in the pill: the control dims and gives a little, and lifts a touch under the pointer.
+private struct PillPress: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Pressable(configuration: configuration)
+    }
+
+    private struct Pressable: View {
+        let configuration: ButtonStyleConfiguration
+        @State private var hovering = false
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        var body: some View {
+            configuration.label
+                .brightness(hovering && !configuration.isPressed ? 0.06 : 0)
+                .opacity(configuration.isPressed ? 0.72 : 1)
+                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.95 : 1)
+                .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+                .onHover { hovering = $0 }
+        }
     }
 }

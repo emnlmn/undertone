@@ -33,12 +33,6 @@ enum Permissions {
         open("x-apple.systempreferences:com.apple.Keyboard-Settings.extension")
     }
 
-    /// What macOS does itself when fn (🌐) is pressed: 0 nothing, 1 change input source, 2 emoji, 3 start dictation.
-    /// Anything but 0 fires alongside Undertone. nil when it cannot be read.
-    static var fnUsage: Int? {
-        UserDefaults(suiteName: "com.apple.HIToolbox")?.object(forKey: "AppleFnUsageType") as? Int
-    }
-
     @MainActor private static func open(_ address: String) {
         if let url = URL(string: address) { NSWorkspace.shared.open(url) }
     }

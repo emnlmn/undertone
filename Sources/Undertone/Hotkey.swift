@@ -1,15 +1,38 @@
+import OSLog
 import AppKit
 import UndertoneCore
 
-/// The fn key, heard in every app. A global monitor of key events needs Accessibility; until it is granted it hears nothing,
-/// so `install` is called again once it is.
+/// The fn key is Undertone's. Two things keep macOS from acting on it:
+///
+/// - "Press 🌐 key to" is set to Do Nothing when Undertone starts, the value Keyboard settings writes: no emoji picker, no
+///   input source, no Apple dictation on a tap of fn.
+/// - fn's own events are taken before the apps see them. fn with another key (fn-arrow, fn-F1) still works: those keys carry
+///   fn in their own flags. (Not at the HID level: there fn comes with events of its own that read as another key, and a
+///   double tap is cancelled.)
+///
+/// The event tap needs Accessibility: `install` is called again once it is granted.
 @MainActor
 final class Hotkey {
-    private static let fnKey: UInt16 = 63
-    private static let escapeKey: UInt16 = 53
+    private static let log = Logger(subsystem: "Undertone", category: "hotkey")
+
+    /// Sets "Press 🌐 key to" to Do Nothing, once, if it is anything else.
+    static func silenceFnKey() {
+        let domain = "com.apple.HIToolbox" as CFString
+        let key = "AppleFnUsageType" as CFString
+        let usage = (CFPreferencesCopyValue(key, domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? NSNumber)?.intValue
+        guard usage != 0 else { return }
+        CFPreferencesSetValue(key, 0 as CFNumber, domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        log.info("“Press 🌐 key to” was \(usage.map(String.init) ?? "unset", privacy: .public): set to Do Nothing")
+    }
+
+    private static let fnKey: Int64 = 63
+    private static let escapeKey: Int64 = 53
+    /// The 🌐 key's own key event, on keyboards that have one: part of fn, not another key.
+    private static let globeKey: Int64 = 179
 
     private let handler: (HoldGesture.Event) -> Void
-    private var monitors: [Any] = []
+    private var tap: CFMachPort?
     private var fnIsDown = false
 
     init(handler: @escaping (HoldGesture.Event) -> Void) {
@@ -18,41 +41,56 @@ final class Hotkey {
 
     func install() {
         remove()
-        let mask: NSEvent.EventTypeMask = [.flagsChanged, .keyDown]
-        if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in
-            MainActor.assumeIsolated { self?.receive(event) }
-        }) {
-            monitors.append(global)
+        let mask = CGEventMask(1 << CGEventType.flagsChanged.rawValue | 1 << CGEventType.keyDown.rawValue)
+        guard let tap = CGEvent.tapCreate(
+            tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: mask,
+            callback: { _, type, event, hotkey in
+                let hotkey = Unmanaged<Hotkey>.fromOpaque(hotkey!).takeUnretainedValue()
+                let keep = MainActor.assumeIsolated { hotkey.receive(type, event) }
+                return keep ? Unmanaged.passUnretained(event) : nil
+            },
+            userInfo: Unmanaged.passUnretained(self).toOpaque()
+        ) else {
+            Self.log.error("fn: no event tap (Accessibility not granted?)")
+            return
         }
-        if let local = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
-            MainActor.assumeIsolated { self?.receive(event) }
-            return event
-        }) {
-            monitors.append(local)
-        }
+        Self.log.info("fn: event tap on")
+        self.tap = tap
+        CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
     }
 
     func remove() {
-        monitors.forEach(NSEvent.removeMonitor)
-        monitors.removeAll()
+        guard let tap else { return }
+        CGEvent.tapEnable(tap: tap, enable: false)
+        CFMachPortInvalidate(tap)
+        self.tap = nil
     }
 
-    private func receive(_ event: NSEvent) {
+    /// Whether the event goes on to the app: all but fn's own.
+    private func receive(_ type: CGEventType, _ event: CGEvent) -> Bool {
         let now = ProcessInfo.processInfo.systemUptime
-        switch event.type {
-        case .flagsChanged where event.keyCode == Self.fnKey:
-            let down = event.modifierFlags.contains(.function)
-            guard down != fnIsDown else { return }
-            fnIsDown = down
-            handler(down ? .fnDown(now) : .fnUp(now))
+        let key = event.getIntegerValueField(.keyboardEventKeycode)
+        switch type {
+        case .tapDisabledByTimeout, .tapDisabledByUserInput:
+            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+        case .flagsChanged where key == Self.fnKey:
+            let down = event.flags.contains(.maskSecondaryFn)
+            if down != fnIsDown {
+                fnIsDown = down
+                handler(down ? .fnDown(now) : .fnUp(now))
+            }
+            return false
         case .flagsChanged:
             // Another modifier with fn held: fn is a modifier here, not a dictation.
             if fnIsDown { handler(.otherKey) }
+        case .keyDown where key == Self.globeKey:
+            return false
         case .keyDown:
-            handler(event.keyCode == Self.escapeKey ? .escape : .otherKey)
+            handler(key == Self.escapeKey ? .escape : .otherKey)
         default:
             break
         }
+        return true
     }
 }
 

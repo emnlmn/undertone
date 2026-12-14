@@ -5,8 +5,8 @@ import OSLog
 import UndertoneCore
 
 /// The app. fn (or the pill's microphone) opens a dictation: the microphone records, and its end reads the speech with the model
-/// and types the text into the field in focus. ⌥M (or the pill's Notetaker) opens a note: the same, but the text is kept as a note
-/// and not typed. Every dictation is also kept in the history, so nothing said is lost when no field takes it.
+/// and types the text into the field in focus. ⌥M (or the pill's Notetaker) opens a note: the microphone and the Mac's sound, read
+/// as they are spoken into a window and written to the Notes folder (see Notetaker). Every dictation is also kept in the history, so nothing said is lost when no field takes it.
 @MainActor
 final class Controller {
     enum ModelState: Equatable {
@@ -15,12 +15,11 @@ final class Controller {
         case failed(String)
     }
 
-    /// An open recording: when it began, the app in front, and whether it is a note.
+    /// An open dictation: when it began and the app in front.
     private struct Session {
         var at: Date
         var app: String?
-        var note: Bool
-        /// Not held with fn: double-tapped, clicked, or a note. The pill then shows ✕ and ✓.
+        /// Not held with fn: double-tapped or clicked. The pill then shows ✕ and ✓.
         var handsFree: Bool
     }
 
@@ -34,8 +33,14 @@ final class Controller {
     private var gesture = HoldGesture()
     private var tick: DispatchWorkItem?
     private var session: Session?
-    /// The next start is a note (⌥M or the Notetaker button), not a dictation.
-    private var noteRequested = false
+    private lazy var notetaker = Notetaker(engine: engine)
+    private let noteWindow = NoteWindow()
+    /// The CallWatch, on macOS 14.2 and later.
+    private var callWatch: AnyObject?
+    /// The call the open note was taken from, by its app's bundle identifier: when its microphone goes off, the note ends.
+    private var noteCall: String?
+    /// ✕ on the offer, in a row, by app: at the second the pill asks whether to stop offering for that app.
+    private var declines: [String: Int] = [:]
     /// The last cancelled recording, for Undo while its banner is up.
     private var cancelled: (samples: [Float], session: Session)?
     private var vocabularyModified: Date?
@@ -48,15 +53,12 @@ final class Controller {
         didSet { updateHint() }
     }
 
-    var stateLine: String {
+    /// What keeps Undertone from working, for the top of the menu; nil when nothing does.
+    var problem: String? {
         switch model {
         case .loading(let what): what
-        case .failed(let why): "Model failed: \(why)"
-        case .ready:
-            if !Permissions.accessibility { "Needs Accessibility to hear fn" }
-            else if session != nil { session?.note == true ? "Taking a note…" : "Listening…" }
-            else if writing > 0 { "Writing…" }
-            else { "Ready · Parakeet v3 on this Mac" }
+        case .failed(let why): "The speech model failed: \(why)"
+        case .ready: nil
         }
     }
 
@@ -65,7 +67,7 @@ final class Controller {
         set { overlay.showsWhenIdle = newValue }
     }
 
-    var isTakingNote: Bool { session?.note == true }
+    var isTakingNote: Bool { notetaker.isRunning }
 
     func start() {
         Paths.prepare()
@@ -73,12 +75,25 @@ final class Controller {
         menu = StatusMenu(controller: self)
 
         overlay.model.onMicrophone = { [weak self] in self?.handle(.click) }
-        overlay.model.onNote = { [weak self] in self?.toggleNote() }
-        overlay.model.onFinish = { [weak self] in self?.handle(.click) }
+        overlay.model.onNote = { [weak self] in self?.toggleNote(from: "the pill") }
+        overlay.model.onFinish = { [weak self] in
+            guard let self else { return }
+            if self.notetaker.isRunning { self.stopNote() } else { self.handle(.click) }
+        }
         overlay.model.onCancel = { [weak self] in self?.handle(.escape) }
+        notetaker.onLevel = { [weak self] level in self?.overlay.push(level: level) }
+        notetaker.onLive = { [weak self] in self?.overlay.setLive() }
+        if #available(macOS 14.2, *) {
+            let watch = CallWatch()
+            watch.onCall = { [weak self] app in self?.offerNote(for: app) }
+            watch.onEnd = { [weak self] app in self?.callEnded(app) }
+            watch.start()
+            callWatch = watch
+        }
         updateHint()
 
         let hotkey = Hotkey { [weak self] event in self?.handle(event) }
+        Hotkey.silenceFnKey()
         hotkey.install()
         self.hotkey = hotkey
         noteShortcut = GlobalShortcut(keyCode: kVK_ANSI_M, modifiers: optionKey) { [weak self] in self?.toggleNote() }
@@ -107,14 +122,115 @@ final class Controller {
         Task { _ = await Permissions.requestMicrophone() }
     }
 
-    /// ⌥M and the Notetaker button: start a note, or save the one that is open. Nothing while a dictation is open.
-    func toggleNote() {
-        if isTakingNote {
-            handle(.click)
-        } else if !gesture.isOpen {
-            noteRequested = true
-            handle(.click)
-            noteRequested = false
+    /// ⌥M and the Notetaker button: start a note, or end the one that is open. Nothing while a dictation is open.
+    func toggleNote(from source: String = "⌥M or the menu") {
+        if notetaker.isRunning {
+            stopNote()
+        } else if session == nil, !gesture.isOpen {
+            startNote(from: source)
+        }
+    }
+
+    /// Whether a call offers to take notes. Turning it on again also forgets the apps it was stopped for.
+    var offersNotesForCalls: Bool {
+        get { UserDefaults.standard.object(forKey: "offersNotesForCalls") as? Bool ?? true }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "offersNotesForCalls")
+            if newValue { UserDefaults.standard.removeObject(forKey: "callAppsNotOffered") }
+        }
+    }
+
+    private var notOffered: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: "callAppsNotOffered") ?? []) }
+        set { UserDefaults.standard.set(Array(newValue).sorted(), forKey: "callAppsNotOffered") }
+    }
+
+    /// The open note's window, in front.
+    func showNote() {
+        noteWindow.focus()
+    }
+
+    // MARK: The Notetaker
+
+    private func startNote(from source: String, call: CallApps.App? = nil) {
+        guard canListen() else { return }
+        log.info("Note started from \(source, privacy: .public)")
+        noteCall = call?.bundleID
+        let microphone = Microphones.current()
+        let note = notetaker.start(microphone: microphone)
+        note.call = call?.name
+        overlay.show(.listening(handsFree: true, note: true, since: note.started))
+        Sounds.playStart()
+        overlay.banner("Notetaker · \(microphone?.name ?? "no microphone")", for: 2)
+        menu?.setIcon(recording: true)
+        showWindow(note)
+    }
+
+    private func showWindow(_ note: NoteModel) {
+        noteWindow.show(note, actions: .init(
+            stop: { [weak self] in self?.stopNote() },
+            copy: { Inserter.copy(note.markdown) },
+            reveal: { if let file = note.file { NSWorkspace.shared.activateFileViewerSelecting([file]) } }
+        ))
+    }
+
+    /// A call has begun in `app`: the pill opens into the offer to take notes, once. Nothing starts by itself.
+    private func offerNote(for app: CallApps.App) {
+        guard model == .ready, !notetaker.isRunning, session == nil,
+              offersNotesForCalls, !notOffered.contains(app.bundleID)
+        else { return }
+        let icon = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.bundleID)
+            .map { NSWorkspace.shared.icon(forFile: $0.path) }
+        overlay.offer(CallApps.offerTitle(app), line: CallApps.offerLine(app), icon: icon, take: { [weak self] in
+            guard let self, !self.notetaker.isRunning, self.session == nil else { return }
+            self.declines[app.bundleID] = 0
+            self.startNote(from: "the offer for \(app.name)", call: app)
+        }, decline: { [weak self] in
+            self?.declined(app)
+        })
+    }
+
+    /// The second ✕ in a row for an app: ask once whether to stop offering for it.
+    private func declined(_ app: CallApps.App) {
+        let count = (declines[app.bundleID] ?? 0) + 1
+        declines[app.bundleID] = count
+        guard count >= 2 else { return }
+        declines[app.bundleID] = 0
+        overlay.banner(
+            "Stop offering notes for \(app.name)?",
+            action: ("Stop Offering", { [weak self] in self?.notOffered.insert(app.bundleID) }),
+            for: 6
+        )
+    }
+
+    /// The call's microphone went off: its offer goes, and a note taken from it ends and is saved.
+    private func callEnded(_ app: CallApps.App) {
+        if case .offer = overlay.model.mode { overlay.withdrawOffer() }
+        guard notetaker.isRunning, noteCall == app.bundleID else { return }
+        log.info("Call on \(app.name, privacy: .public) ended: the note ends")
+        stopNote(callEnded: true)
+    }
+
+    /// Reads the last sentences, writes the note and says where it is.
+    private func stopNote(callEnded: Bool = false) {
+        guard notetaker.isRunning else { return }
+        Sounds.playStop()
+        noteCall = nil
+        overlay.show(.writing)
+        menu?.setIcon(recording: false)
+        Task {
+            let note = await notetaker.stop()
+            if overlay.model.mode == .writing { overlay.hide() }
+            guard let note else { return }
+            if note.file == nil {
+                overlay.banner("Nothing heard.", for: 2)
+            } else {
+                let words = note.transcript.lines.reduce(0) { $0 + $1.text.split(whereSeparator: \.isWhitespace).count }
+                overlay.banner(
+                    (callEnded ? "Call ended · " : "") + "Note saved · \(words) words",
+                    action: ("Open", { [weak self] in self?.noteWindow.focus() }), for: 6
+                )
+            }
         }
     }
 
@@ -126,9 +242,17 @@ final class Controller {
         let voice = (0..<Overlay.Model.bars).map { i in Float(0.15 + 0.75 * abs(sin(Double(i) * 0.55) * cos(Double(i) * 0.21))) }
         switch state {
         case "loading": overlay.setProgress(0.42); overlay.show(.idle)
+        case "connecting":
+            overlay.show(.listening(handsFree: false, note: false, since: Date()))
         case "hold", "handsfree", "note":
             overlay.show(.listening(handsFree: state != "hold", note: state == "note", since: Date().addingTimeInterval(-74)))
-            overlay.model.levels = voice
+            overlay.setLive()
+            // A voice that comes and goes, as speech does.
+            Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { [weak self] _ in
+                let t = Date().timeIntervalSinceReferenceDate
+                let level = Float(max(0, sin(t * 2.1)) * (0.35 + 0.65 * abs(sin(t * 7.3) * cos(t * 3.1))))
+                MainActor.assumeIsolated { self?.overlay.push(level: level) }
+            }
             if state == "hold" { overlay.banner("Using MacBook Pro Microphone", for: 600) }
         case "writing":
             overlay.show(.listening(handsFree: false, note: false, since: Date()))
@@ -136,8 +260,16 @@ final class Controller {
             overlay.show(.writing)
         case let done where done.hasPrefix("done"):
             overlay.show(.done(words: Int(done.dropFirst(5)) ?? 23, seconds: 0.18))
-        case "cancelled": overlay.banner("Transcript cancelled", action: ("Undo", {}), closable: true, for: 600)
-        case "saved": overlay.banner("Note saved", action: ("Copy", {}), closable: true, for: 600)
+        case "cancelled": overlay.banner("Transcript cancelled", action: ("Undo", {}), for: 600)
+        case "saved": overlay.banner("Note saved · 412 words", action: ("Open", {}), for: 600)
+        case "silent":
+            overlay.banner("Is your microphone muted?", detail: "Nothing came from MacBook Pro Microphone.",
+                           action: ("Change Microphone", {}), for: 20)
+        case "failed":
+            overlay.banner("Couldn't write it down", detail: "The speech model stopped answering.", for: 20)
+        case "offer":
+            let icon = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.Chrome").map { NSWorkspace.shared.icon(forFile: $0.path) }
+            overlay.offer("Mic on in Chrome", line: "In a call? Take notes on this Mac.", icon: icon, for: 600, take: {}, decline: {})
         default: overlay.show(.idle)
         }
     }
@@ -212,11 +344,16 @@ final class Controller {
     // MARK: The gesture
 
     private func handle(_ event: HoldGesture.Event) {
+        // While a note is taken fn does not dictate (the note would hear it, and Escape in a call must not end the note).
+        if notetaker.isRunning {
+            if case .fnDown = event { overlay.banner("The Notetaker is listening · ⌥M ends it", for: 2) }
+            return
+        }
         for action in gesture.handle(event) { perform(action) }
         // A double tap turns a held dictation hands-free: ✕ and ✓ come in.
         if gesture.phase == .handsFree, let open = session, !open.handsFree {
             session?.handsFree = true
-            overlay.show(.listening(handsFree: true, note: open.note, since: open.at))
+            overlay.show(.listening(handsFree: true, note: false, since: open.at))
         }
         if case .tapped = gesture.phase { scheduleTick() }
     }
@@ -238,44 +375,51 @@ final class Controller {
         }
     }
 
-    private func open() {
+    /// Whether the model is loaded and the microphone allowed; if not, says why.
+    private func canListen() -> Bool {
         switch model {
         case .loading(let what):
-            gesture.reset()
             overlay.banner(what)
-            return
+            return false
         case .failed(let why):
-            gesture.reset()
-            overlay.banner("The speech model failed: \(why)")
-            return
+            overlay.banner("The speech model failed", detail: why, for: 8)
+            return false
         case .ready:
             break
         }
         guard Permissions.microphone == .authorized else {
+            overlay.banner(
+                "Undertone needs the microphone", action: ("Allow", { [weak self] in self?.askMicrophone() }), for: 8
+            )
+            return false
+        }
+        return true
+    }
+
+    private func open() {
+        guard canListen() else {
             gesture.reset()
-            overlay.banner("Undertone needs the Microphone: allow it from the menu bar.")
-            askMicrophone()
             return
         }
         // The pill opens on the press itself; the microphone comes up behind it (an iPhone can take a second), and the pill's bars
         // come alive with its first sound.
         let microphone = Microphones.current()
-        let note = noteRequested
-        let handsFree = note || gesture.phase == .handsFree
+        let handsFree = gesture.phase == .handsFree
         let now = Date()
-        session = Session(at: now, app: NSWorkspace.shared.frontmostApplication?.localizedName, note: note, handsFree: handsFree)
-        overlay.show(.listening(handsFree: handsFree, note: note, since: now))
+        session = Session(at: now, app: NSWorkspace.shared.frontmostApplication?.localizedName, handsFree: handsFree)
+        overlay.show(.listening(handsFree: handsFree, note: false, since: now))
+        Sounds.playStart()
         recorder.start(device: microphone?.id) { [weak self] error in
             guard let self, self.session?.at == now else { return }
             self.session = nil
             self.gesture.reset()
             self.menu?.setIcon(recording: false)
             self.overlay.hide()
-            self.overlay.banner(error.localizedDescription)
+            self.overlay.banner("The microphone didn't start", detail: error.localizedDescription, for: 8)
         }
         self.microphone = microphone?.name
         if let microphone {
-            overlay.banner(note ? "Notetaker · \(microphone.name)" : "Using \(microphone.name)", for: 2)
+            overlay.banner("Using \(microphone.name)", for: 2)
         } else {
             overlay.dismissBanner()
         }
@@ -284,6 +428,7 @@ final class Controller {
 
     /// Esc, ✕, a lone tap, fn with another key. A recording worth keeping can be brought back with Undo while its banner is up.
     private func drop() {
+        if session != nil { Sounds.playCancel() }
         menu?.setIcon(recording: false)
         overlay.hide()
         let session = self.session
@@ -301,9 +446,8 @@ final class Controller {
         }
         cancelled = (samples, session)
         overlay.banner(
-            session.note ? "Note cancelled" : "Transcript cancelled",
+            "Transcript cancelled",
             action: ("Undo", { [weak self] in self?.undoCancel() }),
-            closable: true,
             for: 5
         )
     }
@@ -315,6 +459,7 @@ final class Controller {
     }
 
     private func finish() {
+        if session != nil { Sounds.playStop() }
         menu?.setIcon(recording: false)
         let session = self.session
         self.session = nil
@@ -334,7 +479,10 @@ final class Controller {
         guard !Level.isSilent(samples) else {
             // A recording of nothing but silence: the microphone is off or the wrong one (a closed lid, a muted headset).
             overlay.hide()
-            overlay.banner("No sound from \(microphone ?? "the microphone"): choose another in the menu bar.", for: 5)
+            overlay.banner(
+                "Is your microphone muted?", detail: "Nothing came from \(microphone ?? "the microphone").",
+                action: ("Change Microphone", { [weak self] in self?.menu?.open() }), for: 8
+            )
             return
         }
         write(samples, session)
@@ -344,7 +492,7 @@ final class Controller {
         Insertion.isLongEnough(sampleCount: samples.count, sampleRate: Engine.sampleRate) && !Level.isSilent(samples)
     }
 
-    /// Reads the recording and types the text, or keeps it as a note.
+    /// Reads the recording and types the text.
     private func write(_ samples: [Float], _ session: Session) {
         overlay.dismissBanner()
         overlay.show(.writing)
@@ -357,28 +505,26 @@ final class Controller {
             }
             do {
                 await reloadVocabularyIfChanged()
-                let (transcript, took) = try await engine.transcribe(samples)
+                guard let voiced = await engine.voiced(samples) else {
+                    overlay.banner("Nothing heard.", for: 1.5)
+                    return
+                }
+                let (transcript, took) = try await engine.transcribe(voiced)
                 guard let text = Insertion.text(from: transcript) else {
                     overlay.banner("Nothing heard.", for: 1.5)
                     return
                 }
                 let words = text.split(whereSeparator: \.isWhitespace).count
-                if session.note {
-                    if Notes.save(text, at: session.at) == nil { log.error("Note not written to the Notes folder") }
-                    overlay.showDone(words: words, seconds: took)
-                    overlay.banner("Note saved", action: ("Copy", { Inserter.copy(text) }), closable: true, for: 4)
-                } else {
-                    Inserter.insert(text)
-                    if self.session == nil { overlay.showDone(words: words, seconds: took) }
-                }
-                history.add(Dictation(
-                    date: session.at, text: text, seconds: seconds, app: session.app, isNote: session.note ? true : nil
-                ))
+                Inserter.insert(text)
+                if self.session == nil, !notetaker.isRunning { overlay.showDone(words: words, seconds: took) }
+                history.add(Dictation(date: session.at, text: text, seconds: seconds, app: session.app))
                 do { try history.save(to: Paths.history) } catch {
                     log.error("History not saved: \(error.localizedDescription, privacy: .public)")
                 }
             } catch {
-                overlay.banner("Could not write it down: \(error.localizedDescription)")
+                overlay.banner(
+                    "Couldn't write it down", detail: error.localizedDescription, for: 8
+                )
             }
         }
     }
@@ -386,6 +532,15 @@ final class Controller {
 
 /// The Notetaker's notes: one Markdown file each, in ~/Library/Application Support/Undertone/Notes.
 enum Notes {
+    /// The notes saved, newest first: each file with the moment it was begun, read from its name.
+    static func recent(_ limit: Int) -> [(url: URL, date: Date)] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        let dated = files.filter { $0.pathExtension == "md" }.compactMap { url -> (url: URL, date: Date)? in
+            fileName.date(from: url.deletingPathExtension().lastPathComponent).map { (url: url, date: $0) }
+        }
+        return Array(dated.sorted { $0.date > $1.date }.prefix(limit))
+    }
+
     static let folder = Paths.folder.appendingPathComponent("Notes", isDirectory: true)
 
     private static let fileName: DateFormatter = {
@@ -395,15 +550,8 @@ enum Notes {
         return f
     }()
 
-    /// Writes the note and returns its file, or nil when it cannot be written.
-    static func save(_ text: String, at date: Date) -> URL? {
-        let url = folder.appendingPathComponent("\(fileName.string(from: date)).md")
-        do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try (text + "\n").write(to: url, atomically: true, encoding: .utf8)
-            return url
-        } catch {
-            return nil
-        }
+    /// The file of the note begun at `date`.
+    static func url(for date: Date) -> URL {
+        folder.appendingPathComponent("\(fileName.string(from: date)).md")
     }
 }
