@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Builds build/Undertone.app from the release binary and signs it.
+#
+#   SIGN_IDENTITY   the codesign identity; default: the first "Apple Development" or "Developer ID Application" one found,
+#                   else ad-hoc ("-"). A stable identity keeps the Microphone and Accessibility grants across rebuilds;
+#                   ad-hoc signing makes macOS ask again after every build.
+#   BUNDLE_ID, VERSION, BUILD   what Info.plist says.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+BUNDLE_ID="${BUNDLE_ID:-dev.undertone.Undertone}"
+VERSION="${VERSION:-0.1.0}"
+BUILD="${BUILD:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
+
+swift build -c release --arch arm64
+BIN="$(swift build -c release --arch arm64 --show-bin-path)"
+
+APP=build/Undertone.app
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$BIN/Undertone" "$APP/Contents/MacOS/Undertone"
+sed -e "s/\$(BUNDLE_ID)/$BUNDLE_ID/" -e "s/\$(VERSION)/$VERSION/" -e "s/\$(BUILD)/$BUILD/" Resources/Info.plist > "$APP/Contents/Info.plist"
+plutil -lint "$APP/Contents/Info.plist" >/dev/null
+
+if [[ -z "${SIGN_IDENTITY:-}" ]]; then
+  SIGN_IDENTITY="$(security find-identity -v -p codesigning | grep -Eo '"(Developer ID Application|Apple Development): [^"]+"' | head -1 | tr -d '"' || true)"
+  SIGN_IDENTITY="${SIGN_IDENTITY:--}"
+fi
+codesign --force --options runtime --timestamp=none --entitlements Resources/Undertone.entitlements --sign "$SIGN_IDENTITY" "$APP"
+codesign --verify --strict "$APP"
+echo "Built $APP (signed: ${SIGN_IDENTITY%%:*})"

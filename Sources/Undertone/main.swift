@@ -1,0 +1,45 @@
+import AppKit
+import Foundation
+
+// `Undertone --transcribe <audio file>`: loads the model (downloading it the first time), prints the text and ends.
+// For development and checks; the app never takes this path.
+if let flag = CommandLine.arguments.firstIndex(of: "--transcribe"), CommandLine.arguments.count > flag + 1 {
+    let path = CommandLine.arguments[flag + 1]
+    Task {
+        do {
+            let engine = Engine()
+            let started = Date()
+            try await engine.load(vocabulary: Paths.readVocabulary().terms) { progress in
+                FileHandle.standardError.write("\r\(Int(progress.fractionCompleted * 100))% \(progress.phase)   ".data(using: .utf8)!)
+            }
+            FileHandle.standardError.write("\nloaded in \(String(format: "%.1f", Date().timeIntervalSince(started))) s\n".data(using: .utf8)!)
+            let read = Date()
+            let text = try await engine.transcribe(file: URL(fileURLWithPath: path))
+            FileHandle.standardError.write("read in \(String(format: "%.2f", Date().timeIntervalSince(read))) s\n".data(using: .utf8)!)
+            print(text)
+            exit(0)
+        } catch {
+            FileHandle.standardError.write("\(error.localizedDescription)\n".data(using: .utf8)!)
+            exit(1)
+        }
+    }
+    RunLoop.main.run()
+}
+
+// `Undertone --microphones`: the inputs Core Audio lists, the default, the lid, and the one a dictation would use.
+if CommandLine.arguments.contains("--microphones") {
+    let defaultID = Microphones.defaultInput()
+    for input in Microphones.inputs() {
+        let marks = [input.id == defaultID ? "default" : nil, input.device.builtIn ? "built-in" : nil, input.device.virtual ? "virtual" : nil]
+        print("\(input.name)  [\(marks.compactMap { $0 }.joined(separator: ", "))]")
+    }
+    print("lid closed: \(Microphones.lidClosed())")
+    print("dictation uses: \(Microphones.current()?.name ?? "none")")
+    exit(0)
+}
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.setActivationPolicy(.accessory)
+app.run()
