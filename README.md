@@ -57,8 +57,8 @@ Speak the way you talk. Turn on **Smart Cleanup** and Undertone tidies what you 
   "Not bad, actually great" stays as it is, and so do names mentioned in passing.
 
 It runs on Apple's on-device model, so it stays on your Mac like everything else. It needs a Mac with Apple Intelligence
-(macOS 26), adds about a second to a dictation, and only when there is something to fix: a plain sentence is typed at once, and
-after 2 seconds the text goes in as it is. Off by default: the welcome offers it, and **Settings** has a switch for dictation
+(macOS 26), and a sentence with a correction or a list takes a second or two longer to appear: a plain sentence is typed at once, and
+after 4 seconds the text goes in as it is. Off by default: the welcome offers it, and **Settings** has a switch for dictation
 and one for meeting notes.
 
 ## Meeting notes, without a bot in the call

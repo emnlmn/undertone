@@ -293,6 +293,8 @@ private struct OnboardingView: View {
     private func choosePolish(_ on: Bool) {
         Smart.inDictation = on
         Smart.inNotes = on
+        // Said on this page already: the menu need not say it again.
+        UserDefaults.standard.set(true, forKey: "polishNoteShown")
         Smart.warmUp()
         go(.done)
     }
@@ -422,6 +424,11 @@ private struct PolishPage: View {
                 Sample(spoken: [("For Monday we need the report, the slides and the budget.", false)],
                        written: "For Monday we need:\n• The report\n• The slides\n• The budget", cleaned: cleaned)
             }
+            Label(Smart.slowerNote, systemImage: "clock")
+                .font(.system(size: 11.5))
+                .foregroundStyle(Style.dim)
+                .padding(.top, 14)
+                .padding(.leading, 2)
         }
         // The tallest page: it starts higher, so the samples have room and the title is not sunk below the bar.
         .padding(.top, -28)

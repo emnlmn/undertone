@@ -116,10 +116,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         sounds.state = Sounds.on ? .on : .off
         list.addItem(sounds)
         if Smart.isAvailable {
-            let dictation = action("Smart Cleanup in Dictation") { Smart.inDictation.toggle(); Smart.warmUp() }
+            let dictation = action("Smart Cleanup in Dictation") { Smart.toggle(Smart.dictationKey) }
             dictation.state = Smart.inDictation ? .on : .off
             list.addItem(dictation)
-            let notes = action("Smart Cleanup in Notes") { Smart.inNotes.toggle(); Smart.warmUp() }
+            let notes = action("Smart Cleanup in Notes") { Smart.toggle(Smart.notesKey) }
             notes.state = Smart.inNotes ? .on : .off
             list.addItem(notes)
         }

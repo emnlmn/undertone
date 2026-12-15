@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import FoundationModels
 import os
@@ -7,7 +8,9 @@ import os
 enum Smart {
     static let dictationKey = "polishDictation"
     static let notesKey = "polishNotes"
-    private static let timeout: Duration = .milliseconds(2500)
+    /// Room for the model: a menu-bar app is served after the app in front, about 2.5 s an answer. Only sentences with something
+    /// to fix wait; the rest are typed at once.
+    private static let timeout: Duration = .seconds(4)
     /// When the model last wrote something: after a minute idle the system lets it go cold, and the next answer takes ~2 s.
     private static var lastWarm = Date.distantPast
     private static var shared: Any?
@@ -16,6 +19,26 @@ enum Smart {
     static var isAvailable: Bool {
         if #available(macOS 26, *), case .available = Polisher.availability { return true }
         return false
+    }
+
+    /// Said wherever Smart Cleanup is turned on.
+    static let slowerNote = "Sentences with a correction or a list take a second or two longer to appear."
+
+    /// Turns a switch on or off; turning one on says, once, that it is a little slower.
+    static func toggle(_ key: String) {
+        let on = !UserDefaults.standard.bool(forKey: key)
+        if on, !UserDefaults.standard.bool(forKey: "polishNoteShown") {
+            let alert = NSAlert()
+            alert.messageText = "Smart Cleanup is a little slower"
+            alert.informativeText = slowerNote + " Plain sentences are typed as fast as before."
+            alert.addButton(withTitle: "Turn On")
+            alert.addButton(withTitle: "Cancel")
+            NSApp.activate(ignoringOtherApps: true)
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            UserDefaults.standard.set(true, forKey: "polishNoteShown")
+        }
+        UserDefaults.standard.set(on, forKey: key)
+        warmUp()
     }
 
     static var inDictation: Bool {
@@ -66,7 +89,7 @@ enum Smart {
         }
     }
 
-    /// The rules' text, polished if `enabled` and possible within 2.5 s; the rules' text itself otherwise.
+    /// The rules' text, polished if `enabled` and possible within 4 s; the rules' text itself otherwise.
     static func polish(_ rules: String, enabled: Bool) async -> String {
         guard enabled, isAvailable, #available(macOS 26, *) else {
             trace("skipped: enabled=\(enabled) available=\(isAvailable)")
