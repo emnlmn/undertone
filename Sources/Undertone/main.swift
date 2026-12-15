@@ -1,3 +1,4 @@
+import UndertoneCore
 import AppKit
 import Foundation
 
@@ -29,6 +30,25 @@ if let flag = CommandLine.arguments.firstIndex(of: "--transcribe"), CommandLine.
 // `Undertone --polish-eval`: the evaluation set of the cleanup through the on-device model; prints results and timings.
 if CommandLine.arguments.contains("--polish-eval") {
     Task { exit(await PolishEvalCommand.run()) }
+    RunLoop.main.run()
+}
+
+// `Undertone --polish "<text>"`: one sentence through Smart Cleanup, with the model's answer and the time.
+if let flag = CommandLine.arguments.firstIndex(of: "--polish"), CommandLine.arguments.count > flag + 1 {
+    let text = CommandLine.arguments[flag + 1]
+    Task {
+        guard #available(macOS 26, *) else { exit(1) }
+        setenv("POLISH_DEBUG", "1", 1)
+        let polisher = Polisher()
+        for _ in 0..<3 {
+            polisher.prepare()
+            try? await Task.sleep(for: .milliseconds(500))
+            let start = Date()
+            let out = (try? await polisher.polish(UndertoneCore.Cleanup.clean(text))) ?? "error"
+            print("\(Int(Date().timeIntervalSince(start) * 1000)) ms\n\(out)\n")
+        }
+        exit(0)
+    }
     RunLoop.main.run()
 }
 

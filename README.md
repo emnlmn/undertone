@@ -41,7 +41,25 @@ an AI. No app to switch to, no window to copy from.
   and Ukrainian.
 - **Your names, spelled right.** Give it the people, products and terms you use, and it favours them as it writes.
 - **Hands-free when you need it.** Tap fn twice to keep talking without holding a key; tap once more to finish.
+- **Without the ums.** Fillers and stammered repeats ("ehm", "uh", "the the") are dropped before the text goes in.
 - **Nothing is lost.** Every dictation is kept, the latest a click away in the menu. Cancelled one by mistake? Undo.
+
+## Smart cleanup, with Apple Intelligence
+
+Speak the way you talk. Turn on **Smart Cleanup** and Undertone tidies what you meant to write:
+
+- **Corrections are applied.** "Let's meet at five, sorry, at six" becomes "Let's meet at six." "Alle 5, anzi alle 6" becomes
+  "alle 6".
+- **Lists become lists.** "For Monday we need the report, the slides and the budget" is written as a bulleted list; "first…
+  second… third…" as a numbered one.
+- **Your words, not a rewrite.** The model never writes the text. It only says whether you corrected yourself and whether you
+  listed things; Undertone then cuts and lays out your own words, and leaves the text as you said it when anything is unclear.
+  "Not bad, actually great" stays as it is, and so do names mentioned in passing.
+
+It runs on Apple's on-device model, so it stays on your Mac like everything else. It needs a Mac with Apple Intelligence
+(macOS 26), adds about a second to a dictation, and only when there is something to fix: a plain sentence is typed at once, and
+after 2 seconds the text goes in as it is. Off by default: the welcome offers it, and **Settings** has a switch for dictation
+and one for meeting notes.
 
 ## Meeting notes, without a bot in the call
 
@@ -82,10 +100,11 @@ Undertone into Applications. It needs a Mac with Apple silicon (M1 or later) and
 > Security** and choose **Open Anyway**.
 
 <p align="center">
-  <img src=".github/assets/welcome.gif" width="540" alt="Undertone's welcome: Hold fn and speak, the two permissions, a first dictation, two more shortcuts, while the speech model downloads">
+  <img src=".github/assets/welcome.gif" width="540" alt="Undertone's welcome: Hold fn and speak, the two permissions, a first dictation, Smart Cleanup turning a correction and a list into clean text, two more shortcuts, while the speech model downloads">
 </p>
 
-A short welcome asks for two permissions and lets you try your first dictation while the speech model downloads. After that,
+A short welcome asks for two permissions, lets you try your first dictation while the speech model downloads and, on a Mac with
+Apple Intelligence, offers Smart Cleanup. After that,
 Undertone lives in the menu bar.
 
 ### Shortcuts
@@ -113,7 +132,10 @@ picker. The menu tells you when it is not.
 Speech is read by NVIDIA's [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), converted to Core ML and
 run on the Neural Engine through [FluidAudio](https://github.com/FluidInference/FluidAudio). On an M1 Max, 6.5 seconds of speech
 is read in 0.15 seconds. The meeting notes also use a small voice-activity model, downloaded the first time you take one. The app
-is Swift, AppKit and SwiftUI, with no dependencies beyond FluidAudio.
+is Swift, AppKit and SwiftUI, with no dependencies beyond FluidAudio. Smart Cleanup uses Apple's
+[Foundation Models](https://developer.apple.com/documentation/foundationmodels) framework, with guided generation and greedy
+sampling: the model answers a few fields, and tested code in `UndertoneCore` applies them. `--polish-eval` scores it on 54
+sentences in Italian and English, 15 of them never shown to the model while it was tuned: 53 come out exactly right.
 
 ## Build from source
 
@@ -142,15 +164,16 @@ The binary takes a few flags for checking things without the full app:
 | `--transcribe <audio file>` | Loads the model, prints the text of the file, exits |
 | `--microphones` | Lists the inputs and the one a dictation would use |
 | `--preview <state>` | Holds the island in one state: `hold`, `handsfree`, `writing`, `done`, `note`, `offer`… |
-| `--onboarding <step> [model state]` | Opens the welcome at one step: `welcome`, `permissions`, `try`, `done` |
-| `--onboarding tour` | Plays the whole welcome on its own in 13 s, with pretend permissions: the README's recording |
+| `--onboarding <step> [model state]` | Opens the welcome at one step: `welcome`, `permissions`, `try`, `polish`, `done` |
+| `--onboarding tour` | Plays the whole welcome on its own in 18 s, with pretend permissions: the README's recording |
+| `--polish-eval` | Runs Smart Cleanup's evaluation set through the on-device model; prints each result and the timings |
 
 ### Layout
 
 | Path | What is in it |
 |---|---|
-| `Sources/UndertoneCore` | Pure logic, tested: the fn gesture, vocabulary, history, level meter, the call apps, the meeting transcript |
-| `Sources/Undertone` | The app: `Controller` (the flow), `Engine` (FluidAudio), `Recorder`, `SystemAudio`, `Inserter`, `Hotkey`, `Overlay` (the island), `Onboarding`, `Notetaker`, `StatusMenu` |
+| `Sources/UndertoneCore` | Pure logic, tested: the fn gesture, vocabulary, history, level meter, the call apps, the meeting transcript, the cleanup (`Cleanup`, `Polish`, `Fidelity`) |
+| `Sources/Undertone` | The app: `Controller` (the flow), `Engine` (FluidAudio), `Recorder`, `SystemAudio`, `Inserter`, `Hotkey`, `Overlay` (the island), `Onboarding`, `Notetaker`, `StatusMenu`, `Polisher` and `Smart` (the on-device model) |
 | `Resources` | `Info.plist` (menu bar only) and the entitlements |
 | `scripts/bundle.sh`, `scripts/dmg.sh` | Build and sign `build/Undertone.app`, then pack it in `Undertone.dmg`; the icon is drawn by the app from its own mark |
 | `DESIGN.md` | The design system: one paper, one red, the island |
@@ -169,7 +192,8 @@ is posted as the key code of V on an ANSI layout: right on QWERTY, QWERTZ and AZ
 ## Roadmap
 
 - [ ] A space before the text when the cursor follows a word
-- [ ] Text cleanup with a local LLM: fillers, lists, "scratch that"
+- [x] Text cleanup on device: fillers, corrections, lists
+- [ ] Smart Cleanup without Apple Intelligence, for macOS 14 and 15
 - [ ] Notarized builds and automatic updates
 - [ ] A settings window: shortcut, model, language hint
 

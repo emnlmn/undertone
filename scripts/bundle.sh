@@ -9,7 +9,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 BUNDLE_ID="${BUNDLE_ID:-dev.undertone.Undertone}"
-VERSION="${VERSION:-0.1.0}"
+# The version is the latest tag without its "v" (v0.2.0 -> 0.2.0); the plist default if there is no tag.
+TAG_VERSION="$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || true)"
+VERSION="${VERSION:-${TAG_VERSION:-0.1.0}}"
 BUILD="${BUILD:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
 
 swift build -c release --arch arm64

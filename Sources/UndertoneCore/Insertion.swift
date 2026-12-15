@@ -2,11 +2,14 @@ import Foundation
 
 /// What is typed into the field from what the model wrote.
 public enum Insertion {
-    /// The transcript with runs of whitespace collapsed to one space and trimmed; nil when nothing is left.
+    /// The transcript with runs of whitespace collapsed to one space and trimmed; nil when nothing is left. Line breaks stay:
+    /// Smart Cleanup writes a list one item per line.
     public static func text(from transcript: String) -> String? {
-        let words = transcript.split(whereSeparator: \.isWhitespace)
-        guard !words.isEmpty else { return nil }
-        return words.joined(separator: " ")
+        let lines = transcript.split(whereSeparator: \.isNewline)
+            .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+            .filter { !$0.isEmpty }
+        guard !lines.isEmpty else { return nil }
+        return lines.joined(separator: "\n")
     }
 
     /// The recording from just before its first word, decided by a voice detector's probability for each `window` of samples:

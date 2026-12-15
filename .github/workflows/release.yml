@@ -35,7 +35,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0 # the build number is the count of commits
+          fetch-depth: 0 # the build number is the count of commits; and the tags, for the version
+          fetch-tags: true
 
       - uses: actions/cache@v6
         with:

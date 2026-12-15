@@ -241,6 +241,12 @@ public enum ListLayout {
         var item = stripCounting(segment)
         if opensSentence {
             let tokens = Polish.wordTokens(segment)
+            // The others begin with the same word ("andare dal meccanico, andare in palestra"): the first begins at it too.
+            let starts = rest.compactMap { Polish.wordTokens($0).first?.word }
+            if let common = starts.first, starts.count >= 2, starts.filter({ $0 == common }).count * 2 > starts.count,
+               let at = tokens.lastIndex(where: { $0.word == common }) {
+                return [stripCounting(String(segment[tokens[at].range.lowerBound...]))] + rest
+            }
             let k = rest.map { Polish.wordTokens($0).count }.min() ?? tokens.count
             if k < tokens.count { item = String(segment[tokens[tokens.count - k].range.lowerBound...]) }
             item = stripCounting(item)
@@ -374,6 +380,11 @@ public enum Polish {
         guard isList else { return text }
         // The items come from the text: from the first item the model named if it is there, else from the first stretch
         // of the sentence before a comma (or after its colon).
+        // After a colon the list is everything that follows, even when the transcriber put a full stop between two items
+        // ("Obiettivi per oggi: fare la spesa. Andare dal meccanico, …").
+        if text.contains(":"), let afterColon = ListLayout.layout(text: text, items: ListLayout.itemsAfterColon(text)) {
+            return afterColon
+        }
         var items = ListLayout.items(from: firstItem, in: text)
         if ListLayout.layout(text: text, items: items) == nil, let comma = text.firstIndex(of: ",") {
             let start = text[..<comma].lastIndex(where: { ".!?:".contains($0) }).map { text.index(after: $0) } ?? text.startIndex

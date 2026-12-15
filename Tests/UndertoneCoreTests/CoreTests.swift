@@ -62,7 +62,9 @@ import Testing
 
 @Suite struct InsertionTests {
     @Test func collapsesWhitespace() {
-        #expect(Insertion.text(from: "  Ciao,\n come   stai? ") == "Ciao, come stai?")
+        #expect(Insertion.text(from: "  Ciao,   come   stai? ") == "Ciao, come stai?")
+        // A list from Smart Cleanup keeps its lines.
+        #expect(Insertion.text(from: "Oggi:\n- Spesa  \n\n- Meccanico") == "Oggi:\n- Spesa\n- Meccanico")
         #expect(Insertion.text(from: " \n ") == nil)
     }
 

@@ -76,6 +76,8 @@ final class Controller {
         Paths.prepare()
         history = History.load(from: Paths.history)
         menu = StatusMenu(controller: self)
+        Smart.warmUp()
+        Updates.shared.start()
 
         overlay.model.onMicrophone = { [weak self] in self?.handle(.click) }
         overlay.model.onNote = { [weak self] in self?.toggleNote(from: "the pill") }
@@ -178,7 +180,6 @@ final class Controller {
         overlay.show(.listening(handsFree: true, note: true, since: note.started))
         Sounds.playStart()
         overlay.banner("Notetaker · \(microphone?.name ?? "no microphone")", for: 2)
-        menu?.setIcon(recording: true)
         showWindow(note)
     }
 
@@ -233,7 +234,6 @@ final class Controller {
         Sounds.playStop()
         noteCall = nil
         overlay.show(.writing)
-        menu?.setIcon(recording: false)
         Task {
             let note = await notetaker.stop()
             if overlay.model.mode == .writing { overlay.hide() }
@@ -445,7 +445,6 @@ final class Controller {
             guard let self, self.session?.at == now else { return }
             self.session = nil
             self.gesture.reset()
-            self.menu?.setIcon(recording: false)
             self.overlay.hide()
             self.overlay.banner("The microphone didn't start", detail: error.localizedDescription, for: 8)
         }
@@ -455,13 +454,11 @@ final class Controller {
         } else {
             overlay.dismissBanner()
         }
-        menu?.setIcon(recording: true)
     }
 
     /// Esc, ✕, a lone tap, fn with another key. A recording worth keeping can be brought back with Undo while its banner is up.
     private func drop() {
         if session != nil { Sounds.playCancel() }
-        menu?.setIcon(recording: false)
         overlay.hide()
         let session = self.session
         self.session = nil
@@ -492,7 +489,6 @@ final class Controller {
 
     private func finish() {
         if session != nil { Sounds.playStop() }
-        menu?.setIcon(recording: false)
         let session = self.session
         self.session = nil
         recorder.stop { [weak self] samples in

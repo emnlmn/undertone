@@ -15,7 +15,6 @@ enum Mark {
     }
 
     static let rest = Shape(width: 20, height: 12, bars: [4, 8, 4])
-    static let recording = Shape(width: 28, height: 12, bars: [4, 6, 8, 6, 4])
 
     /// The island with the bars cut out of it, in `rect`, scaled from the grid of `shape`.
     static func path(_ shape: Shape, in rect: CGRect) -> CGPath {
@@ -35,8 +34,8 @@ enum Mark {
     }
 
     /// For the menu bar: a template image, so macOS tints it for a light or dark bar.
-    static func menuBarImage(recording: Bool) -> NSImage {
-        let shape = recording ? Self.recording : rest
+    static func menuBarImage() -> NSImage {
+        let shape = rest
         let image = NSImage(size: CGSize(width: shape.width, height: shape.height), flipped: false) { rect in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
             context.addPath(path(shape, in: rect))
@@ -45,7 +44,7 @@ enum Mark {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = recording ? "Undertone, recording" : "Undertone"
+        image.accessibilityDescription = "Undertone"
         return image
     }
 

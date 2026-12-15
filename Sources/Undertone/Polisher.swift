@@ -46,10 +46,16 @@ final class Polisher: @unchecked Sendable {
 
     /// Gets a session ready while the user is still speaking: called when the key goes down.
     func prepare() {
-        guard next == nil else { return }
+        // A fresh one each time: a session readied long ago and never used has gone cold.
         let session = LanguageModelSession(instructions: Self.instructions)
         session.prewarm()
         next = session
+    }
+
+    /// One short answer from a session of its own: loads the model without touching the one being readied.
+    static func warm() async throws {
+        _ = try await LanguageModelSession(instructions: instructions).respond(
+            to: "Oggi: uno, due e tre.", generating: Answer.self, options: GenerationOptions(sampling: .greedy, maximumResponseTokens: 20))
     }
 
     /// The text to type. Without anything the model could change, the rules' text, at once.

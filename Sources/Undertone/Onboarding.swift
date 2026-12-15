@@ -122,7 +122,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
         }
     }
 
-    /// `--onboarding tour`: the whole welcome on its own, about 13 s, for the README's recording. Nothing is asked of macOS.
+    /// `--onboarding tour`: the whole welcome on its own, about 18 s, for the README's recording. Nothing is asked of macOS.
     func tour() {
         setup.freeze(.downloading(0.04))
         setup.pretend(microphone: .notDetermined, accessibility: false)
@@ -151,7 +151,8 @@ final class Onboarding: NSObject, NSWindowDelegate {
                 self?.setup.demoText = "Let’s move the review to Thursday afternoon and send the notes to the team."
                 self?.setup.written = .init(words: 14, seconds: 0.16)
             }),
-            (10.6, { [weak self] in self?.step(.done) }),
+            (10.6, { [weak self] in self?.step(.polish) }),
+            (16.0, { [weak self] in self?.step(.done) }),
         ]
         for (at, run) in steps {
             DispatchQueue.main.asyncAfter(deadline: .now() + at, execute: run)
@@ -292,6 +293,7 @@ private struct OnboardingView: View {
     private func choosePolish(_ on: Bool) {
         Smart.inDictation = on
         Smart.inNotes = on
+        Smart.warmUp()
         go(.done)
     }
 
@@ -415,10 +417,10 @@ private struct PolishPage: View {
             Lead("Apple Intelligence keeps the meaning and drops the stumbles.\nOn this Mac, like everything else.")
                 .padding(.bottom, 28)
             VStack(alignment: .leading, spacing: 12) {
-                Sample(spoken: [("Ci vediamo alle ", false), ("5, anzi alle ", true), ("6.", false)],
-                       written: "Ci vediamo alle 6.", cleaned: cleaned)
-                Sample(spoken: [("Servono il report, le slide e il budget.", false)],
-                       written: "Servono:\n• Il report\n• Le slide\n• Il budget", cleaned: cleaned)
+                Sample(spoken: [("Let’s meet at ", false), ("five, sorry, at ", true), ("six.", false)],
+                       written: "Let’s meet at six.", cleaned: cleaned)
+                Sample(spoken: [("For Monday we need the report, the slides and the budget.", false)],
+                       written: "For Monday we need:\n• The report\n• The slides\n• The budget", cleaned: cleaned)
             }
         }
         // The tallest page: it starts higher, so the samples have room and the title is not sunk below the bar.

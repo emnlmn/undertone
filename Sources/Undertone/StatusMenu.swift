@@ -6,7 +6,7 @@ import UndertoneCore
 /// Built again each time it opens, from what the controller says now.
 @MainActor
 final class StatusMenu: NSObject, NSMenuDelegate {
-    /// As wide as its island: it grows while Undertone records, as the island on the screen does.
+    /// Always the same icon: the island on the screen shows the recording.
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private unowned let controller: Controller
 
@@ -16,11 +16,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
-        setIcon(recording: false)
-    }
-
-    func setIcon(recording: Bool) {
-        item.button?.image = Mark.menuBarImage(recording: recording)
+        item.button?.image = Mark.menuBarImage()
     }
 
     /// Opens the menu, as a click on the item does: for "Change" when the microphone heard nothing.
@@ -71,6 +67,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(submenu("Settings", settingsMenu()))
 
         menu.addItem(.separator())
+        if let update = Updates.shared.available {
+            menu.addItem(action("Update available: \(update.version) — Download…") { Updates.shared.open() })
+        }
+        menu.addItem(action("Check for Updates…") { Updates.shared.checkNow() })
+        menu.addItem(disabled("Undertone \(Updates.currentVersion)"))
         menu.addItem(action("Quit Undertone", key: "q") { NSApp.terminate(nil) })
     }
 
@@ -115,10 +116,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         sounds.state = Sounds.on ? .on : .off
         list.addItem(sounds)
         if Smart.isAvailable {
-            let dictation = action("Smart Cleanup in Dictation") { Smart.inDictation.toggle() }
+            let dictation = action("Smart Cleanup in Dictation") { Smart.inDictation.toggle(); Smart.warmUp() }
             dictation.state = Smart.inDictation ? .on : .off
             list.addItem(dictation)
-            let notes = action("Smart Cleanup in Notes") { Smart.inNotes.toggle() }
+            let notes = action("Smart Cleanup in Notes") { Smart.inNotes.toggle(); Smart.warmUp() }
             notes.state = Smart.inNotes ? .on : .off
             list.addItem(notes)
         }

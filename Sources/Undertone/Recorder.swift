@@ -64,16 +64,20 @@ final class Recorder: @unchecked Sendable {
             )
             if status != noErr { throw Failure.noInput }
         }
-        let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0,
-              let converter = AVAudioConverter(from: format, to: target)
-        else { throw Failure.noInput }
+        // The microphone's own format, read from the hardware side: the output side can still hold the previous device's
+        // rate after a switch, and a tap in a format the hardware does not have is an exception that ends the app (seen on
+        // macOS 15 with a 48 kHz microphone).
+        let format = input.inputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else { throw Failure.noInput }
         let target = self.target
         lock.withLock {
             samples = []
             live = false
         }
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+        // No format is forced on the tap: buffers come in whatever the node gives, and the converter follows them.
+        let converters = Converters(target: target)
+        input.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buffer, _ in
+            guard let converter = converters.converter(for: buffer.format) else { return }
             self?.receive(buffer, converter: converter, target: target)
         }
         engine.prepare()
@@ -124,4 +128,21 @@ final class Recorder: @unchecked Sendable {
 /// Whether the converter's input block has handed over its one buffer.
 private final class Fed: @unchecked Sendable {
     var done = false
+}
+
+/// The converter to 16 kHz mono for the format the buffers come in; a new one if the format changes. Audio thread only.
+private final class Converters: @unchecked Sendable {
+    private let target: AVAudioFormat
+    private var format: AVAudioFormat?
+    private var converter: AVAudioConverter?
+
+    init(target: AVAudioFormat) { self.target = target }
+
+    func converter(for format: AVAudioFormat) -> AVAudioConverter? {
+        if format != self.format {
+            self.format = format
+            converter = format.sampleRate > 0 && format.channelCount > 0 ? AVAudioConverter(from: format, to: target) : nil
+        }
+        return converter
+    }
 }

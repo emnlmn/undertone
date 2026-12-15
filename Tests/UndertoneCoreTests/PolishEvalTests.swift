@@ -359,3 +359,31 @@ extension PolishCase: CustomTestStringConvertible {
             == "Things to pack: passport, charger, and sunscreen.")
     }
 }
+
+@Suite struct FullStopInsideAListTests {
+    @Test func aFullStopAfterTheColonStaysInTheList() {
+        let text = "Obiettivi per oggi: andare a fare la spesa. Andare dal meccanico, portar fuori il cane, pulire casa."
+        #expect(Polish.compose(rules: text, corrected: false, isList: true, firstItem: "")
+            == "Obiettivi per oggi:\n- Andare a fare la spesa\n- Andare dal meccanico\n- Portar fuori il cane\n- Pulire casa")
+    }
+}
+
+@Suite struct SharedFirstWordTests {
+    @Test func aListWithNoIntroductionKeepsItsFirstItemWhole() {
+        let text = "Andare a fare la spesa, andare dal meccanico, portare fuori il cane, andare a prendere un gelato e andare al parco."
+        let out = Polish.compose(rules: text, corrected: false, isList: true, firstItem: "")
+        #expect(out.hasPrefix("- Andare a fare la spesa\n- Andare dal meccanico"), "\(out)")
+    }
+
+    @Test func theFirstItemBeginsAtTheWordTheOthersBeginWith() {
+        let text = "Per oggi andare a fare la spesa, andare dal meccanico, portare fuori il cane, andare a prendere un gelato, andare in palestra."
+        #expect(Polish.compose(rules: text, corrected: false, isList: true, firstItem: "") == """
+            Per oggi:
+            - Andare a fare la spesa
+            - Andare dal meccanico
+            - Portare fuori il cane
+            - Andare a prendere un gelato
+            - Andare in palestra
+            """)
+    }
+}
