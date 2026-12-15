@@ -64,6 +64,24 @@ public enum Echo {
         return Float(found) >= 0.8 * Float(words.count)
     }
 
+    /// A line of mine is not kept, nor shown while it is read, when it is the others coming back: its words are in what they said
+    /// (three words or more, as `repeats`), or it is a scrap of one or two words heard while the Mac was playing their voices
+    /// for most of it ("Estuvimos el": the model reading a sliver of echo in another language).
+    public static func isEchoLine(_ mine: String, theirs: [String], macShare: Float) -> Bool {
+        if repeats(mine, theirs: theirs) { return true }
+        let words = Self.words(mine)
+        guard !words.isEmpty, words.count <= 2 else { return false }
+        let pool = Set(theirs.flatMap(Self.words))
+        return words.allSatisfy(pool.contains) || macShare >= 0.5
+    }
+
+    /// The share of 20 ms frames in which the Mac was playing sound, 0...1.
+    public static func activeShare(_ samples: [Float]) -> Float {
+        let frames = envelope(samples)
+        guard !frames.isEmpty else { return 0 }
+        return Float(frames.filter { $0 > activeDB }.count) / Float(frames.count)
+    }
+
     static func words(_ text: String) -> [String] {
         text.lowercased()
             .split { !$0.isLetter && !$0.isNumber }

@@ -217,7 +217,11 @@ final class Notetaker {
                 defer { reader.busy = false }
                 let text = (try? await engine.transcribe(audio, quietly: true).text).map(Cleanup.clean)
                 guard let text, !reader.closed.contains(segment), let model else { return }
-                model.transcript.partial(channel, segment: segment, start: Self.seconds(offset + start), text: text)
+                let time = Self.seconds(offset + start)
+                // The others coming back from the speakers are not shown as mine even while they are read.
+                if channel == .me, Echo.isEchoLine(text, theirs: model.transcript.theirs(around: time),
+                                                   macShare: macShare(at: offset + start, count: audio.count)) { return }
+                model.transcript.partial(channel, segment: segment, start: time, text: text)
             }
 
         case .final(let segment, let start, let audio):
@@ -242,7 +246,12 @@ final class Notetaker {
             return true
         }
         guard let model else { return false }
-        return Echo.repeats(text, theirs: model.transcript.theirs(around: time))
+        return Echo.isEchoLine(text, theirs: model.transcript.theirs(around: time), macShare: macShare(at: position, count: audio.count))
+    }
+
+    /// How much of a stretch of the microphone the Mac was playing sound over.
+    private func macShare(at position: Int, count: Int) -> Float {
+        theirs.slice(from: position, count: count).map(Echo.activeShare) ?? 0
     }
 
     private static func seconds(_ samples: Int) -> Double { Double(samples) / Engine.sampleRate }

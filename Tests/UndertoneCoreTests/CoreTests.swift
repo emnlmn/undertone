@@ -85,3 +85,22 @@ import Testing
         #expect(Insertion.isLongEnough(sampleCount: 8000, sampleRate: 16000))
     }
 }
+
+@Suite struct EchoLineTests {
+    let theirs = ["Quindi faremo, vi ho proposto praticamente di integrare quella parte di plan e di farla scattare in base a determinazione."]
+
+    @Test func theirSentenceComingBackIsNotMine() {
+        #expect(Echo.isEchoLine("Quindi faremo, gli ho proposto praticamente di integrare quella parte di plan", theirs: theirs, macShare: 0))
+    }
+
+    @Test func aScrapWhileTheyTalkIsNotMine() {
+        #expect(Echo.isEchoLine("Estuvimos el", theirs: [], macShare: 0.8))
+        #expect(Echo.isEchoLine("Quindi.", theirs: theirs, macShare: 0))
+    }
+
+    @Test func myOwnWordsStay() {
+        #expect(!Echo.isEchoLine("Sì, sono d'accordo.", theirs: theirs, macShare: 0.1))
+        #expect(!Echo.isEchoLine("Perfetto.", theirs: theirs, macShare: 0.2))
+        #expect(!Echo.isEchoLine("Io però partirei dal backend e poi vediamo.", theirs: theirs, macShare: 0.9))
+    }
+}
