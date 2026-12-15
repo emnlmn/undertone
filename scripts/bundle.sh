@@ -31,6 +31,9 @@ if [[ -z "${SIGN_IDENTITY:-}" ]]; then
   SIGN_IDENTITY="$(security find-identity -v -p codesigning | grep -Eo '"(Developer ID Application|Apple Development): [^"]+"' | head -1 | tr -d '"' || true)"
   SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 fi
-codesign --force --options runtime --timestamp=none --entitlements Resources/Undertone.entitlements --sign "$SIGN_IDENTITY" "$APP"
+# Notarization needs Apple's secure timestamp; a local or ad-hoc build skips it, so it builds offline.
+TIMESTAMP=--timestamp=none
+[[ "$SIGN_IDENTITY" == "Developer ID Application"* ]] && TIMESTAMP=--timestamp
+codesign --force --options runtime "$TIMESTAMP" --entitlements Resources/Undertone.entitlements --sign "$SIGN_IDENTITY" "$APP"
 codesign --verify --strict "$APP"
 echo "Built $APP (signed: ${SIGN_IDENTITY%%:*})"

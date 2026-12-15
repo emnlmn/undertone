@@ -1,0 +1,118 @@
+name: Release
+
+# A tag like v0.2.0 builds Undertone.dmg and publishes it as a GitHub release.
+#
+# With the signing secrets set, the app is signed with a Developer ID, notarized and stapled: it opens like any app.
+# Without them it is signed ad-hoc, and the release says so: macOS asks to confirm it once in Privacy & Security,
+# and asks for the permissions again after every update.
+#
+#   DEVELOPER_ID_P12           the "Developer ID Application" certificate and its key, exported as .p12, in base64
+#   DEVELOPER_ID_P12_PASSWORD  the .p12's password
+#   NOTARY_KEY                 an App Store Connect API key (.p8), its text
+#   NOTARY_KEY_ID              that key's ID
+#   NOTARY_ISSUER_ID           the issuer ID of the App Store Connect team
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, sign and publish
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      TAG: ${{ github.ref_name }}
+      HAS_SIGNING: ${{ secrets.DEVELOPER_ID_P12 != '' }}
+      HAS_NOTARY: ${{ secrets.NOTARY_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the build number is the count of commits
+
+      - uses: actions/cache@v6
+        with:
+          path: .build
+          key: spm-release-${{ runner.os }}-${{ hashFiles('Package.resolved') }}
+
+      - name: Test
+        run: swift test
+
+      - name: Import the Developer ID
+        if: env.HAS_SIGNING == 'true'
+        env:
+          P12: ${{ secrets.DEVELOPER_ID_P12 }}
+          P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/id.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/id.p12" -k "$KEYCHAIN" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          # The new keychain first, the runner's own after it.
+          # shellcheck disable=SC2046
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/id.p12"
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | grep -Eo '"Developer ID Application: [^"]+"' | head -1 | tr -d '"')"
+          [[ -n "$IDENTITY" ]] || { echo "No Developer ID Application identity in the .p12" >&2; exit 1; }
+          echo "SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+
+      - name: Bundle
+        run: |
+          [[ -n "${SIGN_IDENTITY:-}" ]] || echo "SIGN_IDENTITY=-" >> "$GITHUB_ENV"
+          VERSION="${TAG#v}" SIGN_IDENTITY="${SIGN_IDENTITY:--}" scripts/bundle.sh
+          SIGN_IDENTITY="${SIGN_IDENTITY:--}" scripts/dmg.sh
+
+      - name: Notarize
+        if: env.HAS_SIGNING == 'true' && env.HAS_NOTARY == 'true'
+        env:
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          printf '%s' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
+          xcrun notarytool submit build/Undertone.dmg --wait --timeout 30m \
+            --key "$RUNNER_TEMP/notary.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID"
+          xcrun stapler staple build/Undertone.dmg
+          xcrun stapler validate build/Undertone.dmg
+          rm "$RUNNER_TEMP/notary.p8"
+
+      - name: Release notes
+        run: |
+          {
+            if [[ "$HAS_SIGNING" == true && "$HAS_NOTARY" == true ]]; then
+              echo "Open \`Undertone.dmg\` and drag Undertone into Applications. Apple silicon, macOS 14 or later."
+            else
+              echo "> [!IMPORTANT]"
+              echo "> This build is not notarized yet. After dragging Undertone into Applications, open it once, then"
+              echo "> **System Settings → Privacy & Security → Open Anyway**. Or, in Terminal:"
+              echo "> \`xattr -dr com.apple.quarantine /Applications/Undertone.app\`"
+              echo ">"
+              echo "> Each update asks for the Microphone and Accessibility permissions again."
+            fi
+            echo
+            echo "SHA-256 of \`Undertone.dmg\`: \`$(shasum -a 256 build/Undertone.dmg | cut -d' ' -f1)\`"
+          } > "$RUNNER_TEMP/notes.md"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PRERELEASE=""
+          [[ "$TAG" == *-* ]] && PRERELEASE="--prerelease" # v0.2.0-beta.1
+          gh release create "$TAG" build/Undertone.dmg \
+            --verify-tag --title "Undertone ${TAG#v}" --generate-notes --notes-file "$RUNNER_TEMP/notes.md" $PRERELEASE
+
+      - name: Clean the keychain
+        if: always() && env.HAS_SIGNING == 'true'
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true

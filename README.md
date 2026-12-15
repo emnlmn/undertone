@@ -5,16 +5,15 @@
 <h1 align="center">Undertone</h1>
 
 <p align="center">
-  <strong>Hold fn and speak.</strong><br>
-  Dictation for the Mac in 25 languages, read on the Neural Engine. Your voice never leaves the Mac.
+  <strong>Speak instead of typing. Keep every meeting in writing.<br>All of it on your Mac, none of it in the cloud.</strong>
 </p>
 
 <p align="center">
+  <a href="https://github.com/emnlmn/undertone/releases/latest"><img src="https://img.shields.io/github/v/release/emnlmn/undertone?include_prereleases&label=download&color=000000" alt="Download the latest release"></a>
   <a href="https://github.com/emnlmn/undertone/actions/workflows/ci.yml"><img src="https://github.com/emnlmn/undertone/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white" alt="macOS 14 or later">
   <img src="https://img.shields.io/badge/Apple%20silicon-only-000000" alt="Apple silicon only">
-  <img src="https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white" alt="Swift 6.2">
-  <img src="https://img.shields.io/badge/runs-on%20device-2ea44f" alt="Runs on device">
+  <img src="https://img.shields.io/badge/runs-100%25%20on%20device-2ea44f" alt="Runs 100% on device">
   <a href="LICENSE"><img src="https://img.shields.io/github/license/emnlmn/undertone?color=blue" alt="License"></a>
 </p>
 
@@ -22,56 +21,81 @@
   <img src=".github/assets/island.png" width="824" alt="The island at the top of the screen: listening, reading, 23 words typed in 0.2 seconds, and a note being taken">
 </p>
 
-Undertone lives in the menu bar and in a small black island at the top of the screen. Hold **fn**, say what you would have
-typed, let go: the words land in whatever field has the cursor, in any app. Mail, Slack, a document, a prompt to a coding agent.
+You think faster than you type. Most of what you write in a day, the reply, the message, the prompt to a coding agent, you could
+have said in a third of the time. And the things said in meetings are gone an hour later, unless someone took notes.
 
-The speech is read by NVIDIA's [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) on the Neural Engine,
-through [FluidAudio](https://github.com/FluidInference/FluidAudio). No account, no server, no audio kept.
+The tools that fix this listen in the cloud: your voice, your calls, your clients' names, on someone else's server, for a monthly
+fee. **Undertone does it all on your Mac.** Free, open source, and it works with the Wi-Fi off.
 
-## Why Undertone
+## Dictation, in every app
 
-- **Private by construction.** The model runs on your Mac. What you say is never sent anywhere.
-- **Faster than typing.** On an M1 Max, 6.5 s of speech is read in 0.15 s. The island tells you each time: ✓ 23 words · 0.2 s.
-- **Everywhere you type.** Any text field, in any app, with no plugin and no integration.
-- **25 languages, detected on their own.** Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French,
-  German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian,
-  Spanish, Swedish and Ukrainian, with punctuation and capitals. Switch from one to another between dictations, with no setting to change.
-- **Nothing you say is lost.** Every dictation is kept in the history; a cancelled one can be undone for 5 seconds.
-- **Your words.** A vocabulary of names and terms that the model favours as it writes.
+Hold **fn**, say it, let go. The words appear wherever your cursor is: Mail, Slack, Notes, a document, the terminal, a chat with
+an AI. No app to switch to, no window to copy from.
 
-## How it works
+- **Faster than typing.** A sentence is written in about 0.2 seconds after you let go. The island at the top of the screen tells
+  you how many words went in and how long it took.
+- **Written properly.** Punctuation and capitals included, no "comma" or "full stop" to say.
+- **25 languages, no setting.** Undertone recognises the language you speak, so you can write in Italian, then English, then
+  French without touching anything: Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek,
+  Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish
+  and Ukrainian.
+- **Your names, spelled right.** Give it the people, products and terms you use, and it favours them as it writes.
+- **Hands-free when you need it.** Tap fn twice to keep talking without holding a key; tap once more to finish.
+- **Nothing is lost.** Every dictation is kept, the latest a click away in the menu. Cancelled one by mistake? Undo.
 
-| You do | Undertone does |
+## Meeting notes, without a bot in the call
+
+Press **⌥M** and Undertone writes down the conversation as it happens: what you say, and what the others say through your
+speakers, in two voices, *You* and *Them*. It works with any call app, Zoom, Teams, Meet, FaceTime, Slack, because it listens to
+the Mac, not to the meeting. No bot joins, nobody gets an invite from a note-taker.
+
+When a call starts, the island notices and offers to take notes. When it ends, the note is a plain Markdown file you own, ready for
+Obsidian, Notion or your own AI.
+
+## Local first, private by design
+
+|  | Undertone | Cloud dictation and note-takers |
+|---|---|---|
+| Where your voice is read | On your Mac's Neural Engine | On their servers |
+| Your audio | Never written to disk | Uploaded to their servers |
+| Account | None | Required |
+| Works offline | Yes | No |
+| Price | Free, open source | Usually a subscription |
+
+Undertone goes online for one thing: downloading its models, once (about 470 MB). Everything it keeps is a plain file on
+your Mac that you can read, move or delete.
+
+| What | Where |
 |---|---|
-| Hold **fn** | Listens while the key is held, types the text when you let go |
-| Double-tap **fn** | Hands-free: keeps listening until you press fn again |
-| **Esc**, or ✕ on the island | Drops the dictation, with Undo for 5 s |
-| **⌥M** | Opens the Notetaker |
-| Click a dictation in the menu | Copies it again |
+| Your dictations | `~/Library/Application Support/Undertone/history.json` |
+| Your meeting notes | `~/Library/Application Support/Undertone/Notes/*.md` |
+| Your vocabulary | `~/Library/Application Support/Undertone/vocabulary.txt` |
+| The models | `~/Library/Application Support/FluidAudio/Models` |
 
-### The Notetaker
+## Get Undertone
 
-For a call or a longer thought. **⌥M** opens a note that writes itself as it is said: your microphone as *You*, what the Mac
-plays as *Them*, whatever app the call is in. When Zoom, Teams, FaceTime or Meet turns its microphone on, the island offers to
-take notes. Each note is saved as a Markdown file in `~/Library/Application Support/Undertone/Notes`.
+Download **Undertone.dmg** from the [latest release](https://github.com/emnlmn/undertone/releases/latest), open it and drag
+Undertone into Applications. It needs a Mac with Apple silicon (M1 or later) and macOS 14 or later.
 
-## Install
-
-Undertone is not notarized yet, so for now it is built from source. You need an Apple silicon Mac on macOS 14 or later and Xcode 26
-(Swift 6.2).
-
-```sh
-git clone https://github.com/emnlmn/undertone.git
-cd undertone
-make install        # builds, signs and copies Undertone.app into /Applications
-```
+> [!NOTE]
+> Undertone is not notarized by Apple yet. The first time you open it, macOS stops it: go to **System Settings › Privacy &
+> Security** and choose **Open Anyway**.
 
 <p align="center">
   <img src=".github/assets/welcome.gif" width="540" alt="Undertone's welcome: Hold fn and speak, the two permissions, a first dictation, two more shortcuts, while the speech model downloads">
 </p>
 
-The first launch opens a short welcome that asks for the permissions and lets you try a dictation. Meanwhile the speech model
-downloads (about 470 MB, once) and is compiled for the Neural Engine. Later launches load it in 0.2 s.
+A short welcome asks for two permissions and lets you try your first dictation while the speech model downloads. After that,
+Undertone lives in the menu bar.
+
+### Shortcuts
+
+| Press | What happens |
+|---|---|
+| Hold **fn** | Dictate while the key is held; the text is typed when you let go |
+| **fn fn** | Hands-free: keep talking, press fn to finish |
+| **Esc** | Drop the dictation (Undo for 5 seconds) |
+| **⌥M** | Start or stop meeting notes |
 
 ### Permissions
 
@@ -79,27 +103,27 @@ downloads (about 470 MB, once) and is compiled for the Neural Engine. Later laun
 |---|---|
 | Microphone | To hear you |
 | Accessibility | To notice fn in every app and to type the text |
-| System Audio Recording | Only for the Notetaker, to hear the other side of a call (macOS 14.2+) |
+| System Audio Recording | Only for meeting notes, to hear the other side of a call (macOS 14.2+) |
 
 One more setting: in **System Settings › Keyboard**, set **Press 🌐 key to** to **Do Nothing**, or macOS also opens its emoji
 picker. The menu tells you when it is not.
 
-## Privacy
+## Under the hood
 
-Undertone goes online only to download its models from Hugging Face: the speech model on the first launch, and a small
-voice-activity model the first time you take a note. After that it works offline. What it keeps, it keeps in plain files you can
-read and delete:
+Speech is read by NVIDIA's [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), converted to Core ML and
+run on the Neural Engine through [FluidAudio](https://github.com/FluidInference/FluidAudio). On an M1 Max, 6.5 seconds of speech
+is read in 0.15 seconds. The meeting notes also use a small voice-activity model, downloaded the first time you take one. The app
+is Swift, AppKit and SwiftUI, with no dependencies beyond FluidAudio.
 
-| What | Where |
-|---|---|
-| History of dictations | `~/Library/Application Support/Undertone/history.json` |
-| Notes | `~/Library/Application Support/Undertone/Notes/*.md` |
-| Vocabulary | `~/Library/Application Support/Undertone/vocabulary.txt` |
-| Models | `~/Library/Application Support/FluidAudio/Models` |
+## Build from source
 
-Audio is never written to disk.
+You need Xcode 26 (Swift 6.2).
 
-## Development
+```sh
+git clone https://github.com/emnlmn/undertone.git
+cd undertone
+make install   # builds, signs and copies Undertone.app into /Applications
+```
 
 ```sh
 make test      # unit tests of UndertoneCore
@@ -128,7 +152,7 @@ The binary takes a few flags for checking things without the full app:
 | `Sources/UndertoneCore` | Pure logic, tested: the fn gesture, vocabulary, history, level meter, the call apps, the meeting transcript |
 | `Sources/Undertone` | The app: `Controller` (the flow), `Engine` (FluidAudio), `Recorder`, `SystemAudio`, `Inserter`, `Hotkey`, `Overlay` (the island), `Onboarding`, `Notetaker`, `StatusMenu` |
 | `Resources` | `Info.plist` (menu bar only) and the entitlements |
-| `scripts/bundle.sh` | Builds and signs `build/Undertone.app`; the icon is drawn by the app from its own mark |
+| `scripts/bundle.sh`, `scripts/dmg.sh` | Build and sign `build/Undertone.app`, then pack it in `Undertone.dmg`; the icon is drawn by the app from its own mark |
 | `DESIGN.md` | The design system: one paper, one red, the island |
 
 <details>
@@ -146,13 +170,14 @@ is posted as the key code of V on an ANSI layout: right on QWERTY, QWERTZ and AZ
 
 - [ ] A space before the text when the cursor follows a word
 - [ ] Text cleanup with a local LLM: fillers, lists, "scratch that"
-- [ ] Notarized DMG and Sparkle updates
+- [ ] Notarized builds and automatic updates
 - [ ] A settings window: shortcut, model, language hint
 
 ## Contributing
 
 Issues and pull requests are welcome. CI runs `swift test` and builds the app bundle on every pull request; please keep
-`UndertoneCore` free of AppKit and audio so it stays testable.
+`UndertoneCore` free of AppKit and audio so it stays testable. A tag `v*` builds `Undertone.dmg` and publishes it as a release
+([release.yml](.github/workflows/release.yml)).
 
 ## Credits
 
