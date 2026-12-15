@@ -12,7 +12,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let state = CommandLine.arguments[flag + 1]
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { controller.preview(state) }
         }
-        // `--onboarding <step> [finding|downloading|preparing|ready|failed]`: the welcome at one step, for a screenshot.
+        // `--onboarding <step> [finding|downloading|preparing|ready|failed]`: the welcome at one step, for a screenshot;
+        // `--onboarding tour` plays the whole of it, for a recording.
         if let flag = CommandLine.arguments.firstIndex(of: "--onboarding"), CommandLine.arguments.count > flag + 1 {
             let step = Onboarding.Step(rawValue: CommandLine.arguments[flag + 1]) ?? .welcome
             let state = CommandLine.arguments.count > flag + 2 ? CommandLine.arguments[flag + 2] : ""
@@ -25,7 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             default: break
             }
             if CommandLine.arguments.contains("--written") { controller.setup.written = .init(words: 9, seconds: 0.18) }
-            controller.showWelcome(at: step)
+            if CommandLine.arguments[flag + 1] == "tour" { controller.tourWelcome() } else { controller.showWelcome(at: step) }
         }
         self.controller = controller
     }

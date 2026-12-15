@@ -28,6 +28,10 @@ final class Setup {
     var retry: () -> Void = {}
     /// For screenshots: a state that the real download does not overwrite.
     var frozen = false
+    /// For the README's recording: permissions that the real ones do not overwrite.
+    private var pretending = false
+    /// For the README's recording: a dictation dropped into the try-out, as ⌘V would.
+    var demoText: String?
 
     func update(_ model: Model) {
         guard !frozen else { return }
@@ -39,8 +43,15 @@ final class Setup {
         frozen = true
     }
 
+    func pretend(microphone: AVAuthorizationStatus, accessibility: Bool) {
+        pretending = true
+        self.microphone = microphone
+        self.accessibility = accessibility
+    }
+
     /// Reads the two permissions again: macOS says nothing when the owner grants one in System Settings.
     func refresh() {
+        guard !pretending else { return }
         let microphone = Permissions.microphone
         let accessibility = Permissions.accessibility
         if microphone != self.microphone { self.microphone = microphone }
@@ -109,6 +120,46 @@ final class Onboarding: NSObject, NSWindowDelegate {
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.setup.refresh() }
         }
+    }
+
+    /// `--onboarding tour`: the whole welcome on its own, about 13 s, for the README's recording. Nothing is asked of macOS.
+    func tour() {
+        setup.freeze(.downloading(0.04))
+        setup.pretend(microphone: .notDetermined, accessibility: false)
+        setup.demoText = nil
+        setup.written = nil
+        show(at: .welcome)
+        window?.standardWindowButton(.closeButton)?.isHidden = true
+        Task { [weak self] in
+            let start = Date()
+            while let self {
+                let t = Date().timeIntervalSince(start)
+                // A step every half second, so each count can be read.
+                let q = (t * 2).rounded(.down) / 2
+                if t < 5.2 { self.setup.freeze(.downloading(min(1, 0.04 + q / 5.2 * 0.96))) }
+                else if t < 6.6 { if self.setup.model != .preparing { self.setup.freeze(.preparing) } }
+                else { self.setup.freeze(.ready); return }
+                try? await Task.sleep(for: .milliseconds(33))
+            }
+        }
+        let steps: [(Double, () -> Void)] = [
+            (2.6, { [weak self] in self?.step(.permissions) }),
+            (3.7, { [weak self] in self?.setup.pretend(microphone: .authorized, accessibility: false) }),
+            (4.5, { [weak self] in self?.setup.pretend(microphone: .authorized, accessibility: true) }),
+            // The view goes on to the try-out by itself 0.8 s after both are granted.
+            (8.2, { [weak self] in
+                self?.setup.demoText = "Let’s move the review to Thursday afternoon and send the notes to the team."
+                self?.setup.written = .init(words: 14, seconds: 0.16)
+            }),
+            (10.6, { [weak self] in self?.step(.done) }),
+        ]
+        for (at, run) in steps {
+            DispatchQueue.main.asyncAfter(deadline: .now() + at, execute: run)
+        }
+    }
+
+    private func step(_ step: Step) {
+        withAnimation(Style.shape) { flow.step = step }
     }
 
     private func finish() {
@@ -318,6 +369,9 @@ private struct TryPage: View {
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.07)))
         }
         .onAppear { focused = true }
+        .onChange(of: setup.demoText) { _, demo in
+            if let demo { text = demo }
+        }
     }
 
     @ViewBuilder private var lead: some View {

@@ -67,7 +67,7 @@ make install        # builds, signs and copies Undertone.app into /Applications
 ```
 
 <p align="center">
-  <img src=".github/assets/welcome.png" width="540" alt="Undertone's welcome window: Hold fn and speak, with the speech model downloading">
+  <img src=".github/assets/welcome.gif" width="540" alt="Undertone's welcome: Hold fn and speak, the two permissions, a first dictation, two more shortcuts, while the speech model downloads">
 </p>
 
 The first launch opens a short welcome that asks for the permissions and lets you try a dictation. Meanwhile the speech model
@@ -119,6 +119,7 @@ The binary takes a few flags for checking things without the full app:
 | `--microphones` | Lists the inputs and the one a dictation would use |
 | `--preview <state>` | Holds the island in one state: `hold`, `handsfree`, `writing`, `done`, `note`, `offer`… |
 | `--onboarding <step> [model state]` | Opens the welcome at one step: `welcome`, `permissions`, `try`, `done` |
+| `--onboarding tour` | Plays the whole welcome on its own in 13 s, with pretend permissions: the README's recording |
 
 ### Layout
 

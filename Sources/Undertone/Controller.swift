@@ -126,6 +126,10 @@ final class Controller {
         welcome.show(at: step)
     }
 
+    func tourWelcome() {
+        welcome.tour()
+    }
+
     func askMicrophone() {
         if Permissions.microphone == .denied || Permissions.microphone == .restricted {
             Permissions.openMicrophoneSettings()
