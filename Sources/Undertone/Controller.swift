@@ -35,6 +35,9 @@ final class Controller {
     private var session: Session?
     private lazy var notetaker = Notetaker(engine: engine)
     private let noteWindow = NoteWindow()
+    /// What the welcome shows: the speech model's state, the two permissions, the last dictation.
+    let setup = Setup()
+    private lazy var welcome = Onboarding(setup: setup)
     /// The CallWatch, on macOS 14.2 and later.
     private var callWatch: AnyObject?
     /// The call the open note was taken from, by its app's bundle identifier: when its microphone goes off, the note ends.
@@ -106,12 +109,21 @@ final class Controller {
             DispatchQueue.main.async { self?.overlay.setLive() }
         }
 
-        if Permissions.microphone == .notDetermined { askMicrophone() }
-        if !Permissions.accessibility {
-            Permissions.promptAccessibility()
-            waitForAccessibility()
+        setup.retry = { [weak self] in self?.loadModel() }
+        // The first time, the welcome asks for the two permissions, one at a time and with a reason; afterwards, the launch does.
+        if Onboarding.isDone {
+            if Permissions.microphone == .notDetermined { askMicrophone() }
+            if !Permissions.accessibility { Permissions.promptAccessibility() }
+        } else {
+            welcome.show()
         }
+        if !Permissions.accessibility { waitForAccessibility() }
         loadModel()
+    }
+
+    /// The welcome again, from the menu; or, with `--onboarding`, at one of its steps for a screenshot.
+    func showWelcome(at step: Onboarding.Step = .welcome) {
+        welcome.show(at: step)
     }
 
     func askMicrophone() {
@@ -282,6 +294,7 @@ final class Controller {
         let (terms, modified) = Paths.readVocabulary()
         vocabularyModified = modified
         model = .loading("Loading the speech model…")
+        setup.update(.finding)
         // The controller lives as long as the app: strong captures are fine here.
         Task {
             do {
@@ -289,17 +302,21 @@ final class Controller {
                 try await engine.load(vocabulary: terms) { progress in
                     let line = Self.describe(progress)
                     let fraction = progress.fractionCompleted
+                    let state = Self.setupState(progress)
                     Task { @MainActor in
                         self.model = .loading(line)
                         self.overlay.setProgress(fraction)
+                        self.setup.update(state)
                     }
                 }
                 overlay.setProgress(nil)
                 model = .ready
+                setup.update(.ready)
             } catch {
                 log.error("Model failed: \(error.localizedDescription, privacy: .public)")
                 overlay.setProgress(nil)
                 model = .failed(error.localizedDescription)
+                setup.update(.failed(error.localizedDescription))
             }
         }
     }
@@ -310,6 +327,14 @@ final class Controller {
         case .listing: return "Finding the speech model…"
         case .downloading: return "Downloading the speech model · \(percent)%"
         case .compiling: return "Preparing the model for the Neural Engine (once, about a minute)…"
+        }
+    }
+
+    nonisolated private static func setupState(_ progress: DownloadProgress) -> Setup.Model {
+        switch progress.phase {
+        case .listing: .finding
+        case .downloading: .downloading(progress.fractionCompleted)
+        case .compiling: .preparing
         }
     }
 
@@ -518,6 +543,7 @@ final class Controller {
                 }
                 let words = text.split(whereSeparator: \.isWhitespace).count
                 Inserter.insert(text)
+                setup.written = .init(words: words, seconds: took)
                 if self.session == nil, !notetaker.isRunning { overlay.showDone(words: words, seconds: took) }
                 history.add(Dictation(date: session.at, text: text, seconds: seconds, app: session.app))
                 do { try history.save(to: Paths.history) } catch {

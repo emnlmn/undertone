@@ -5,12 +5,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var controller: Controller?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.mainMenu = Self.editMenu()
         let controller = Controller()
         controller.start()
         if let flag = CommandLine.arguments.firstIndex(of: "--preview"), CommandLine.arguments.count > flag + 1 {
             let state = CommandLine.arguments[flag + 1]
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { controller.preview(state) }
         }
+        // `--onboarding <step> [finding|downloading|preparing|ready|failed]`: the welcome at one step, for a screenshot.
+        if let flag = CommandLine.arguments.firstIndex(of: "--onboarding"), CommandLine.arguments.count > flag + 1 {
+            let step = Onboarding.Step(rawValue: CommandLine.arguments[flag + 1]) ?? .welcome
+            let state = CommandLine.arguments.count > flag + 2 ? CommandLine.arguments[flag + 2] : ""
+            switch state {
+            case "finding": controller.setup.freeze(.finding)
+            case "downloading": controller.setup.freeze(.downloading(0.46))
+            case "preparing": controller.setup.freeze(.preparing)
+            case "ready": controller.setup.freeze(.ready)
+            case "failed": controller.setup.freeze(.failed("The connection was lost."))
+            default: break
+            }
+            if CommandLine.arguments.contains("--written") { controller.setup.written = .init(words: 9, seconds: 0.18) }
+            controller.showWelcome(at: step)
+        }
         self.controller = controller
+    }
+
+    /// A menu-bar app shows no menu, but its windows still need the Edit menu's key equivalents: without them ⌘V, the way a
+    /// dictation is typed, does nothing in Undertone's own fields (the welcome's try-out, the note window).
+    private static func editMenu() -> NSMenu {
+        let main = NSMenu()
+        let app = NSMenuItem()
+        app.submenu = NSMenu()
+        app.submenu?.addItem(withTitle: "Quit Undertone", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        main.addItem(app)
+        let edit = NSMenuItem()
+        let menu = NSMenu(title: "Edit")
+        menu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        menu.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        menu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        menu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        menu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.submenu = menu
+        main.addItem(edit)
+        return main
     }
 }

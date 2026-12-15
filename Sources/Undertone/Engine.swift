@@ -4,7 +4,7 @@ import OSLog
 import UndertoneCore
 
 /// Parakeet TDT 0.6B v3 on Core ML, on the Neural Engine, through FluidAudio: the same model Otai listens with (ADR 0104 there).
-/// The first load downloads the model (about 600 MB, into FluidAudio's cache) and compiles it for the Neural Engine (25-40 s);
+/// The first load downloads the model (about 470 MB, into FluidAudio's cache) and compiles it for the Neural Engine (25-40 s);
 /// later launches load it in under a second.
 actor Engine {
     enum Failure: LocalizedError {

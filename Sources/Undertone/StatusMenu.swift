@@ -122,6 +122,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         list.addItem(login)
         list.addItem(.separator())
         list.addItem(action("Edit Vocabulary…") { NSWorkspace.shared.open(Paths.vocabulary) })
+        list.addItem(action("Show Welcome…") { [weak controller] in controller?.showWelcome() })
         return list
     }
 

@@ -555,7 +555,7 @@ private final class FirstMouseHostingView<Content: View>: NSHostingView<Content>
 
 // MARK: Style
 
-private enum Style {
+enum Style {
     static let dim = Color.white.opacity(0.56)
     /// The cards' ground: near-black, flat, with no rim.
     static let paper = Color(white: 0.02)
@@ -570,7 +570,7 @@ private enum Style {
 }
 
 /// Content comes in out of a slight blur, as if focused, and leaves the same way.
-private struct Focus: ViewModifier {
+struct Focus: ViewModifier {
     let away: Bool
     func body(content: Content) -> some View {
         content
@@ -580,7 +580,7 @@ private struct Focus: ViewModifier {
     }
 }
 
-private extension AnyTransition {
+extension AnyTransition {
     static func focus(_ reduceMotion: Bool) -> AnyTransition {
         reduceMotion ? .opacity : .modifier(active: Focus(away: true), identity: Focus(away: false))
     }
@@ -1374,7 +1374,7 @@ private struct RoundButton: View {
 }
 
 /// A press in the pill: the control dims and gives a little, and lifts a touch under the pointer.
-private struct PillPress: ButtonStyle {
+struct PillPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         Pressable(configuration: configuration)
     }
