@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test and bundle
+    # Apple silicon, Xcode 26 (Swift 6.2 or later), as Package.swift needs.
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - uses: actions/cache@v6
+        with:
+          path: .build
+          key: spm-${{ runner.os }}-${{ hashFiles('Package.resolved', 'Package.swift') }}
+          restore-keys: spm-${{ runner.os }}-
+
+      - name: Test
+        run: swift test
+
+      # The release build, the icon drawn by the app, Info.plist and an ad-hoc signature: what `make app` makes.
+      - name: Bundle
+        run: |
+          scripts/bundle.sh
+          ditto -c -k --keepParent build/Undertone.app build/Undertone.zip
+
+      # Signed ad-hoc: macOS asks for the permissions again after each build. For trying a pull request, not for release.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Undertone-${{ github.sha }}
+          path: build/Undertone.zip
+          retention-days: 7

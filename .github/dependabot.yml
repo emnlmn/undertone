@@ -1,0 +1,7 @@
+version: 2
+updates:
+  # FluidAudio stays pinned by hand in Package.swift: a new version means measuring the model again.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
