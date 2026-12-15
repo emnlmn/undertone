@@ -66,11 +66,22 @@ final class Recorder: @unchecked Sendable {
     private func startNow(device: AudioDeviceID?) throws {
         let engine = AVAudioEngine()
         let input = engine.inputNode
-        if var device, let unit = input.audioUnit {
+        // The system's default needs nothing set: the engine is born on it, in its format.
+        if var device, device != Microphones.defaultInput(), let unit = input.audioUnit {
             let status = AudioUnitSetProperty(
                 unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, UInt32(MemoryLayout<AudioDeviceID>.size)
             )
             if status != noErr { throw Failure.noInput }
+            // The unit keeps the format of the device it was born on (Microsoft Teams Audio, say) on the side the engine
+            // reads: set it to the new microphone's own rate and channels, or the engine will not start (-10868).
+            var hardware = AudioStreamBasicDescription()
+            var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+            if AudioUnitGetProperty(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 1, &hardware, &size) == noErr,
+               hardware.mSampleRate > 0, hardware.mChannelsPerFrame > 0,
+               var client = AVAudioFormat(standardFormatWithSampleRate: hardware.mSampleRate,
+                                          channels: hardware.mChannelsPerFrame)?.streamDescription.pointee {
+                AudioUnitSetProperty(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 1, &client, size)
+            }
         }
         // The microphone's own format, read from the hardware side: the output side can still hold the previous device's
         // rate after a switch, and a tap in a format the hardware does not have is an exception that ends the app (seen on
