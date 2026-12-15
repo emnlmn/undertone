@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Hold fn and speak.</strong><br>
-  Dictation for the Mac, read on the Neural Engine. Your voice never leaves the Mac.
+  Dictation for the Mac in 25 languages, read on the Neural Engine. Your voice never leaves the Mac.
 </p>
 
 <p align="center">
@@ -33,8 +33,9 @@ through [FluidAudio](https://github.com/FluidInference/FluidAudio). No account, 
 - **Private by construction.** The model runs on your Mac. What you say is never sent anywhere.
 - **Faster than typing.** On an M1 Max, 6.5 s of speech is read in 0.15 s. The island tells you each time: ✓ 23 words · 0.2 s.
 - **Everywhere you type.** Any text field, in any app, with no plugin and no integration.
-- **25 European languages.** English, Italian, French, German, Spanish and twenty more, with punctuation and capitals. Switch
-  language mid-day without touching a setting.
+- **25 languages, detected on their own.** Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French,
+  German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian,
+  Spanish, Swedish and Ukrainian, with punctuation and capitals. Switch from one to another between dictations, with no setting to change.
 - **Nothing you say is lost.** Every dictation is kept in the history; a cancelled one can be undone for 5 seconds.
 - **Your words.** A vocabulary of names and terms that the model favours as it writes.
 
