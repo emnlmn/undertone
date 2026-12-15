@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white" alt="macOS 14 or later">
   <img src="https://img.shields.io/badge/Apple%20silicon-only-000000" alt="Apple silicon only">
   <img src="https://img.shields.io/badge/runs-100%25%20on%20device-2ea44f" alt="Runs 100% on device">
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/emnlmn/undertone?color=blue" alt="License"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
 
 <p align="center">
