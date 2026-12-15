@@ -114,6 +114,14 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let sounds = action("Play Sounds") { Sounds.on.toggle() }
         sounds.state = Sounds.on ? .on : .off
         list.addItem(sounds)
+        if Smart.isAvailable {
+            let dictation = action("Smart Cleanup in Dictation") { Smart.inDictation.toggle() }
+            dictation.state = Smart.inDictation ? .on : .off
+            list.addItem(dictation)
+            let notes = action("Smart Cleanup in Notes") { Smart.inNotes.toggle() }
+            notes.state = Smart.inNotes ? .on : .off
+            list.addItem(notes)
+        }
         let login = action("Launch at Login") {
             let service = SMAppService.mainApp
             if service.status == .enabled { try? service.unregister() } else { try? service.register() }

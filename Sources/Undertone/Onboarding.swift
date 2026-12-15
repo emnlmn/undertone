@@ -66,7 +66,7 @@ final class Setup {
 @MainActor
 final class Onboarding: NSObject, NSWindowDelegate {
     enum Step: String, CaseIterable {
-        case welcome, permissions, tryIt = "try", done
+        case welcome, permissions, tryIt = "try", polish, done
     }
 
     private static let doneKey = "onboardingDone"
@@ -224,6 +224,7 @@ private struct OnboardingView: View {
         case .welcome: WelcomePage(model: setup.model)
         case .permissions: PermissionsPage(setup: setup)
         case .tryIt: TryPage(setup: setup)
+        case .polish: PolishPage()
         case .done: DonePage(launchAtLogin: $launchAtLogin)
         }
     }
@@ -268,9 +269,14 @@ private struct OnboardingView: View {
             }
         case .tryIt:
             if setup.written == nil {
-                QuietButton(title: "Skip") { go(.done) }
+                QuietButton(title: "Skip") { go(afterTry) }
             } else {
-                PrimaryButton(title: "Continue") { go(.done) }
+                PrimaryButton(title: "Continue") { go(afterTry) }
+            }
+        case .polish:
+            HStack(spacing: 8) {
+                QuietButton(title: "Not Now") { choosePolish(false) }
+                PrimaryButton(title: "Turn On") { choosePolish(true) }
             }
         case .done:
             PrimaryButton(title: "Done") {
@@ -278,6 +284,15 @@ private struct OnboardingView: View {
                 finish()
             }
         }
+    }
+
+    /// The clean-up page only where Apple Intelligence can run it.
+    private var afterTry: Onboarding.Step { Smart.isAvailable ? .polish : .done }
+
+    private func choosePolish(_ on: Bool) {
+        Smart.inDictation = on
+        Smart.inNotes = on
+        go(.done)
     }
 
     private func go(_ step: Onboarding.Step) {
@@ -387,6 +402,69 @@ private struct TryPage: View {
 
     private var placeholder: String {
         setup.model == .ready ? "Your words land here." : "Almost ready…"
+    }
+}
+
+private struct PolishPage: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var cleaned = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Title("Say it messy.")
+            Lead("Apple Intelligence keeps the meaning and drops the stumbles.\nOn this Mac, like everything else.")
+                .padding(.bottom, 28)
+            VStack(alignment: .leading, spacing: 12) {
+                Sample(spoken: [("Ci vediamo alle ", false), ("5, anzi alle ", true), ("6.", false)],
+                       written: "Ci vediamo alle 6.", cleaned: cleaned)
+                Sample(spoken: [("Servono il report, le slide e il budget.", false)],
+                       written: "Servono:\n• Il report\n• Le slide\n• Il budget", cleaned: cleaned)
+            }
+        }
+        // The tallest page: it starts higher, so the samples have room and the title is not sunk below the bar.
+        .padding(.top, -28)
+        .accessibilityElement(children: .contain)
+        .task {
+            // Said, then written: the change plays once the page has settled, then again every few seconds.
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(cleaned ? 3.2 : 1.4))
+                withAnimation(reduceMotion ? Style.fade : .spring(duration: 0.55, bounce: 0.12)) { cleaned.toggle() }
+            }
+        }
+    }
+
+    private struct Sample: View {
+        let spoken: [(String, Bool)]
+        let written: String
+        let cleaned: Bool
+
+        var body: some View {
+            HStack(alignment: .top, spacing: 14) {
+                Image(systemName: cleaned ? "text.alignleft" : "waveform")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(cleaned ? Style.light : Style.dim)
+                    .frame(width: 18, height: 20)
+                    .contentTransition(.symbolEffect(.replace))
+                ZStack(alignment: .topLeading) {
+                    spokenText.opacity(cleaned ? 0 : 1).blur(radius: cleaned ? 4 : 0)
+                    Text(written).opacity(cleaned ? 1 : 0).blur(radius: cleaned ? 0 : 4)
+                }
+                .font(.system(size: 14))
+                .lineSpacing(3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(cleaned ? 0.09 : 0.05)))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(cleaned ? written : spoken.map(\.0).joined())
+        }
+
+        private var spokenText: Text {
+            spoken.reduce(Text("")) { line, part in
+                line + Text(part.0).foregroundStyle(part.1 ? Style.dim : .white).strikethrough(part.1, color: Style.dim)
+            }
+        }
     }
 }
 

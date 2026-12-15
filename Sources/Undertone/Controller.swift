@@ -440,6 +440,7 @@ final class Controller {
         session = Session(at: now, app: NSWorkspace.shared.frontmostApplication?.localizedName, handsFree: handsFree)
         overlay.show(.listening(handsFree: handsFree, note: false, since: now))
         Sounds.playStart()
+        Smart.prepare()
         recorder.start(device: microphone?.id) { [weak self] error in
             guard let self, self.session?.at == now else { return }
             self.session = nil
@@ -541,7 +542,8 @@ final class Controller {
                     return
                 }
                 let (transcript, took) = try await engine.transcribe(voiced)
-                guard let text = Insertion.text(from: transcript) else {
+                let polished = await Smart.polish(Cleanup.clean(transcript), enabled: Smart.inDictation)
+                guard let text = Insertion.text(from: polished) else {
                     overlay.banner("Nothing heard.", for: 1.5)
                     return
                 }

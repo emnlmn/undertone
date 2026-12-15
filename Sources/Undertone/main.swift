@@ -26,6 +26,12 @@ if let flag = CommandLine.arguments.firstIndex(of: "--transcribe"), CommandLine.
     RunLoop.main.run()
 }
 
+// `Undertone --polish-eval`: the evaluation set of the cleanup through the on-device model; prints results and timings.
+if CommandLine.arguments.contains("--polish-eval") {
+    Task { exit(await PolishEvalCommand.run()) }
+    RunLoop.main.run()
+}
+
 // `Undertone --microphones`: the inputs Core Audio lists, the default, the lid, and the one a dictation would use.
 if CommandLine.arguments.contains("--microphones") {
     let defaultID = Microphones.defaultInput()

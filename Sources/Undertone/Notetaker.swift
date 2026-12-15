@@ -215,7 +215,7 @@ final class Notetaker {
             reader.busy = true
             Task {
                 defer { reader.busy = false }
-                let text = try? await engine.transcribe(audio, quietly: true).text
+                let text = (try? await engine.transcribe(audio, quietly: true).text).map(Cleanup.clean)
                 guard let text, !reader.closed.contains(segment), let model else { return }
                 model.transcript.partial(channel, segment: segment, start: Self.seconds(offset + start), text: text)
             }
@@ -224,7 +224,8 @@ final class Notetaker {
             reader.closed.insert(segment)
             guard let model else { return }
             let time = Self.seconds(offset + start)
-            let text = (try? await engine.transcribe(audio, quietly: true).text) ?? ""
+            let cleaned = Cleanup.clean((try? await engine.transcribe(audio, quietly: true).text) ?? "")
+            let text = await Smart.polish(cleaned, enabled: Smart.inNotes)
             if channel == .me, isEcho(audio, at: offset + start, text: text, time: time) {
                 model.transcript.remove(.me, segment: segment)
                 log.info("Echo dropped: \(text.count) characters")
