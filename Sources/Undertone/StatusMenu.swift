@@ -6,7 +6,8 @@ import UndertoneCore
 /// Built again each time it opens, from what the controller says now.
 @MainActor
 final class StatusMenu: NSObject, NSMenuDelegate {
-    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    /// As wide as its island: it grows while Undertone records, as the island on the screen does.
+    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private unowned let controller: Controller
 
     init(controller: Controller) {
@@ -19,10 +20,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     func setIcon(recording: Bool) {
-        let name = recording ? "waveform.circle.fill" : "waveform"
-        let image = NSImage(systemSymbolName: name, accessibilityDescription: "Undertone")
-        image?.isTemplate = true
-        item.button?.image = image
+        item.button?.image = Mark.menuBarImage(recording: recording)
     }
 
     /// Opens the menu, as a click on the item does: for "Change" when the microphone heard nothing.

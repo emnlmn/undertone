@@ -10,6 +10,8 @@
 	<string>Undertone</string>
 	<key>CFBundleIdentifier</key>
 	<string>$(BUNDLE_ID)</string>
+	<key>CFBundleIconFile</key>
+	<string>Undertone</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

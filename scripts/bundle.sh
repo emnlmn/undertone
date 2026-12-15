@@ -19,6 +19,11 @@ APP=build/Undertone.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/Undertone" "$APP/Contents/MacOS/Undertone"
+# The icon, drawn by the app itself from the same geometry as its menu bar mark (Mark.swift).
+ICONSET="$(mktemp -d)/Undertone.iconset"
+"$BIN/Undertone" --iconset "$ICONSET"
+iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Undertone.icns"
+rm -rf "$(dirname "$ICONSET")"
 sed -e "s/\$(BUNDLE_ID)/$BUNDLE_ID/" -e "s/\$(VERSION)/$VERSION/" -e "s/\$(BUILD)/$BUILD/" Resources/Info.plist > "$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 

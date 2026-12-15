@@ -38,6 +38,17 @@ if CommandLine.arguments.contains("--microphones") {
     exit(0)
 }
 
+// `Undertone --iconset <folder>`: writes the app's icon at every size, for scripts/bundle.sh.
+if let flag = CommandLine.arguments.firstIndex(of: "--iconset"), CommandLine.arguments.count > flag + 1 {
+    do {
+        try Mark.writeIconset(to: URL(fileURLWithPath: CommandLine.arguments[flag + 1]))
+        exit(0)
+    } catch {
+        FileHandle.standardError.write("\(error.localizedDescription)\n".data(using: .utf8)!)
+        exit(1)
+    }
+}
+
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate

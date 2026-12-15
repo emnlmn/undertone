@@ -14,7 +14,7 @@ import UndertoneCore
 ///
 /// - Idle: hidden in the notch, or a small tab; while the model downloads, its progress. Under the pointer it opens into the
 ///   microphone and the Notetaker; under the half the pointer is on, a line says what it does and its key ("Dictate fn",
-///   "Notetaker ⌥ M"), and slides from half to half as the pointer does.
+///   "Start Notetaker ⌥M"), and slides from half to half as the pointer does.
 /// - Listening: the microphone on the left, the voice on the right as white bars that scroll to the left. Hands-free, ✕ on the
 ///   left and ✓ after the voice; a note is a breathing red dot on the left, its time and ✓ on the right.
 /// - Writing: the bars stop and a light runs over them while the model reads it.
@@ -721,10 +721,9 @@ private struct PillView: View {
         switch model.mode {
         case .idle:
             if model.hovering {
-                // Red under the pointer: the colour of the dot a note shows while it records.
                 IconButton(
                     symbol: "record.circle", label: "Start Notetaker", hint: "Option-M",
-                    highlighted: model.overNote, tint: Style.record, lit: lit, action: model.onNote
+                    highlighted: model.overNote, round: true, tint: .white, lit: lit, action: model.onNote
                 )
             } else {
                 ProgressLine(progress: model.progress ?? 0)
@@ -1279,6 +1278,7 @@ private struct IconButton: View {
     let label: String
     let hint: String
     let highlighted: Bool
+    var round = false
     /// The symbol's colour under the pointer.
     let tint: Color
     let lit: Namespace.ID
@@ -1290,9 +1290,14 @@ private struct IconButton: View {
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(highlighted ? tint : .white.opacity(0.62))
                 .frame(width: Self.width, height: 26)
+                // The light under the pointer, that slides from button to button: wide behind the microphone, round behind the
+                // Notetaker.
                 .background {
                     if highlighted {
-                        Capsule().fill(.white.opacity(0.13)).matchedGeometryEffect(id: "lit", in: lit)
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .fill(.white.opacity(0.13))
+                            .frame(width: round ? 26 : Self.width, height: 26)
+                            .matchedGeometryEffect(id: "lit", in: lit)
                     }
                 }
                 .contentShape(Capsule())
@@ -1318,49 +1323,30 @@ private struct HoverHint: View {
     var body: some View {
         Group {
             if overNote {
-                line("Notetaker", keys: ["⌥", "M"])
+                line("Start Notetaker", key: "⌥M")
             } else {
-                line(hintKey == nil ? hint : "Dictate", keys: hintKey.map { [$0] } ?? [])
+                line(hintKey == nil ? hint : "Dictate", key: hintKey)
             }
         }
         .id(overNote)
         .transition(.focus(reduceMotion))
         .lineLimit(1)
         .foregroundStyle(.white)
-        .padding(.leading, 11)
-        .padding(.trailing, 6)
+        .padding(.horizontal, 12)
         .frame(height: Self.tallest)
         .frame(maxWidth: Self.widest)
         .fixedSize()
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Style.paper))
+        .background(Capsule().fill(Style.paper))
         .shadow(color: .black.opacity(0.4), radius: 12, y: 5)
         .accessibilityHidden(true)
     }
 
-    private func line(_ title: String, keys: [String]) -> some View {
-        HStack(spacing: 3) {
-            Text(title).font(.system(size: 12, weight: .medium)).padding(.trailing, 5)
-            ForEach(keys, id: \.self) { Keycap(key: $0) }
+    /// The action in the text's weight, its key in bold after it: a line to read, not a keyboard to look at.
+    private func line(_ title: String, key: String?) -> some View {
+        HStack(spacing: 5) {
+            Text(title).font(.system(size: 12))
+            if let key { Text(key).font(.system(size: 12, weight: .bold)) }
         }
-        // Without a key the text keeps the same room on both sides.
-        .padding(.trailing, keys.isEmpty ? 5 : 0)
-    }
-}
-
-/// A key of the keyboard, small: a lighter top with the edge of the key showing below it.
-private struct Keycap: View {
-    let key: String
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 4.5, style: .continuous)
-        Text(key)
-            .font(.system(size: 10.5, weight: .semibold))
-            .foregroundStyle(.white.opacity(0.92))
-            .padding(.horizontal, 4)
-            .frame(minWidth: 18, minHeight: 17)
-            .background(shape.fill(Color(white: 0.2)))
-            .background(shape.fill(Color(white: 0.11)).offset(y: 1.5))
-            .padding(.bottom, 1.5)
     }
 }
 
