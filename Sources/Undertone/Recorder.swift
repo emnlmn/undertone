@@ -39,10 +39,18 @@ final class Recorder: @unchecked Sendable {
     func start(device: AudioDeviceID? = nil, failed: @escaping @MainActor @Sendable (Error) -> Void) {
         queue.async { [self] in
             _ = stopNow()
-            do {
-                try startNow(device: device)
-            } catch {
-                DispatchQueue.main.async { failed(error) }
+            // Some microphones will not start in the format the engine hands them (-10868 on macOS 15): the chosen one first,
+            // then the system's default, then the default again on a fresh engine. Only the last failure is shown.
+            var attempts: [AudioDeviceID?] = device == nil ? [nil, nil] : [device, nil, nil]
+            while let next = attempts.first {
+                attempts.removeFirst()
+                do {
+                    try startNow(device: next)
+                    return
+                } catch {
+                    _ = stopNow()
+                    if attempts.isEmpty { DispatchQueue.main.async { failed(error) } }
+                }
             }
         }
     }
@@ -80,9 +88,9 @@ final class Recorder: @unchecked Sendable {
             guard let converter = converters.converter(for: buffer.format) else { return }
             self?.receive(buffer, converter: converter, target: target)
         }
+        self.engine = engine
         engine.prepare()
         try engine.start()
-        self.engine = engine
     }
 
     private func stopNow() -> [Float] {
