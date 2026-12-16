@@ -99,7 +99,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
         )
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
-        window.title = "Welcome to Undertone"
+        window.title = String(localized: "Welcome to Undertone")
         window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .darkAqua)
@@ -148,7 +148,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
             (4.5, { [weak self] in self?.setup.pretend(microphone: .authorized, accessibility: true) }),
             // The view goes on to the try-out by itself 0.8 s after both are granted.
             (8.2, { [weak self] in
-                self?.setup.demoText = "Let’s move the review to Thursday afternoon and send the notes to the team."
+                self?.setup.demoText = String(localized: "Let’s move the review to Thursday afternoon and send the notes to the team.")
                 self?.setup.written = .init(words: 14, seconds: 0.16)
             }),
             (10.6, { [weak self] in self?.step(.polish) }),
@@ -291,7 +291,7 @@ private struct OnboardingView: View {
     private var afterTry: Onboarding.Step { Smart.isAvailable ? .polish : .done }
 
     private func choosePolish(_ on: Bool) {
-        Smart.inDictation = on
+        // Dictation stays as it is said until the owner turns it on in Settings; the notes are what this page offers.
         Smart.inNotes = on
         // Said on this page already: the menu need not say it again.
         UserDefaults.standard.set(true, forKey: "polishNoteShown")
@@ -395,7 +395,7 @@ private struct TryPage: View {
 
     @ViewBuilder private var lead: some View {
         if setup.model == .ready {
-            (Text("Hold ") + Text("fn").fontWeight(.bold) + Text(", say a sentence, let go."))
+            Text("Hold **fn**, say a sentence, let go.")
                 .font(.system(size: 15))
                 .foregroundStyle(Style.dim)
                 .padding(.top, 10)
@@ -404,7 +404,7 @@ private struct TryPage: View {
         }
     }
 
-    private var placeholder: String {
+    private var placeholder: LocalizedStringKey {
         setup.model == .ready ? "Your words land here." : "Almost ready…"
     }
 }
@@ -416,13 +416,13 @@ private struct PolishPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Title("Say it messy.")
-            Lead("Apple Intelligence keeps the meaning and drops the stumbles.\nOn this Mac, like everything else.")
+            Lead("In your notes, Apple Intelligence keeps the meaning and drops the stumbles.\nOn this Mac, like everything else.")
                 .padding(.bottom, 28)
             VStack(alignment: .leading, spacing: 12) {
-                Sample(spoken: [("Let’s meet at ", false), ("five, sorry, at ", true), ("six.", false)],
-                       written: "Let’s meet at six.", cleaned: cleaned)
-                Sample(spoken: [("For Monday we need the report, the slides and the budget.", false)],
-                       written: "For Monday we need:\n• The report\n• The slides\n• The budget", cleaned: cleaned)
+                Sample(spoken: [(String(localized: "Let’s meet at "), false), (String(localized: "five, sorry, at "), true), (String(localized: "six."), false)],
+                       written: String(localized: "Let’s meet at six."), cleaned: cleaned)
+                Sample(spoken: [(String(localized: "For Monday we need the report, the slides and the budget."), false)],
+                       written: String(localized: "For Monday we need:\n• The report\n• The slides\n• The budget"), cleaned: cleaned)
             }
             Label(Smart.slowerNote, systemImage: "clock")
                 .font(.system(size: 11.5))
@@ -500,8 +500,8 @@ private struct DonePage: View {
 // MARK: The parts
 
 private struct Title: View {
-    let text: String
-    init(_ text: String) { self.text = text }
+    let text: LocalizedStringKey
+    init(_ text: LocalizedStringKey) { self.text = text }
 
     var body: some View {
         Text(text)
@@ -512,8 +512,8 @@ private struct Title: View {
 }
 
 private struct Lead: View {
-    let text: String
-    init(_ text: String) { self.text = text }
+    let text: LocalizedStringKey
+    init(_ text: LocalizedStringKey) { self.text = text }
 
     var body: some View {
         Text(text)
@@ -527,10 +527,10 @@ private struct Lead: View {
 
 private struct PermissionRow: View {
     let symbol: String
-    let title: String
-    let line: String
+    let title: LocalizedStringKey
+    let line: LocalizedStringKey
     let granted: Bool
-    let action: String
+    let action: LocalizedStringKey
     let run: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -567,8 +567,8 @@ private struct PermissionRow: View {
 
 private struct ShortcutRow: View {
     let keys: [String]
-    let title: String
-    let line: String
+    let title: LocalizedStringKey
+    let line: LocalizedStringKey
 
     var body: some View {
         HStack(spacing: 14) {
@@ -618,12 +618,12 @@ private struct ModelLine: View {
 
     private var text: String {
         switch model {
-        case .finding: "Finding the speech model…"
+        case .finding: String(localized: "Finding the speech model…")
         case .downloading(let fraction):
-            "Downloading the model · \(Int(fraction * 470)) of 470 MB"
-        case .preparing: "Preparing the speech model · about a minute"
-        case .ready: "Speech model ready, on this Mac"
-        case .failed: "The download stopped."
+            String(localized: "Downloading the model · \(Int(fraction * 470)) of 470 MB")
+        case .preparing: String(localized: "Preparing the speech model · about a minute")
+        case .ready: String(localized: "Speech model ready, on this Mac")
+        case .failed: String(localized: "The download stopped.")
         }
     }
 }
@@ -675,7 +675,7 @@ private struct MarkShape: Shape {
 }
 
 private struct PrimaryButton: View {
-    let title: String
+    let title: LocalizedStringKey
     var enabled = true
     let action: () -> Void
 
@@ -698,7 +698,7 @@ private struct PrimaryButton: View {
 }
 
 private struct QuietButton: View {
-    let title: String
+    let title: LocalizedStringKey
     let action: () -> Void
 
     var body: some View {

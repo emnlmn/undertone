@@ -68,15 +68,15 @@ final class Updates {
             let ok = await check()
             let alert = NSAlert()
             if !ok {
-                alert.messageText = "Couldn't check for updates"
-                alert.informativeText = "Try again later."
+                alert.messageText = String(localized: "Couldn't check for updates")
+                alert.informativeText = String(localized: "Try again later.")
             } else if let available {
-                alert.messageText = "Update available: \(available.version)"
-                alert.informativeText = "You have \(Self.currentVersion)."
-                alert.addButton(withTitle: "Download…")
-                alert.addButton(withTitle: "Later")
+                alert.messageText = String(localized: "Update available: \(available.version)")
+                alert.informativeText = String(localized: "You have \(Self.currentVersion).")
+                alert.addButton(withTitle: String(localized: "Download…"))
+                alert.addButton(withTitle: String(localized: "Later"))
             } else {
-                alert.messageText = "You're up to date (\(Self.currentVersion))"
+                alert.messageText = String(localized: "You're up to date (\(Self.currentVersion))")
             }
             NSApp.activate(ignoringOtherApps: true)
             if alert.runModal() == .alertFirstButtonReturn, available != nil { open() }

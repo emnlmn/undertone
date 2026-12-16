@@ -22,7 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case "downloading": controller.setup.freeze(.downloading(0.46))
             case "preparing": controller.setup.freeze(.preparing)
             case "ready": controller.setup.freeze(.ready)
-            case "failed": controller.setup.freeze(.failed("The connection was lost."))
+            case "failed": controller.setup.freeze(.failed(String(localized: "The connection was lost.")))
             default: break
             }
             if CommandLine.arguments.contains("--written") { controller.setup.written = .init(words: 9, seconds: 0.18) }
@@ -37,17 +37,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let main = NSMenu()
         let app = NSMenuItem()
         app.submenu = NSMenu()
-        app.submenu?.addItem(withTitle: "Quit Undertone", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        app.submenu?.addItem(withTitle: String(localized: "Quit Undertone"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         main.addItem(app)
         let edit = NSMenuItem()
-        let menu = NSMenu(title: "Edit")
-        menu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
-        menu.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        let menu = NSMenu(title: String(localized: "Edit"))
+        menu.addItem(withTitle: String(localized: "Undo"), action: Selector(("undo:")), keyEquivalent: "z")
+        menu.addItem(withTitle: String(localized: "Redo"), action: Selector(("redo:")), keyEquivalent: "Z")
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        menu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        menu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        menu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        menu.addItem(withTitle: String(localized: "Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        menu.addItem(withTitle: String(localized: "Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        menu.addItem(withTitle: String(localized: "Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        menu.addItem(withTitle: String(localized: "Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         edit.submenu = menu
         main.addItem(edit)
         return main

@@ -84,12 +84,12 @@ private struct NoteView: View {
     /// While it records, that it does and for how long; after, how long it was and how many words.
     private var subtitle: String {
         if model.recording {
-            return "Recording · " + MeetingTranscript.clock(now.timeIntervalSince(model.started))
+            return String(localized: "Recording · ") + MeetingTranscript.clock(now.timeIntervalSince(model.started))
         }
         let ended = model.ended ?? now
         let minutes = max(1, Int((ended.timeIntervalSince(model.started) / 60).rounded()))
         let words = model.transcript.lines.filter(\.final).reduce(0) { $0 + $1.text.split(whereSeparator: \.isWhitespace).count }
-        return "\(minutes) min · \(words) words"
+        return String(localized: "\(minutes) min · \(words) words")
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
@@ -168,7 +168,7 @@ private struct TurnView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(turn.channel.label)
+                Text(LocalizedStringKey(turn.channel.label))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(turn.channel == .me ? AnyShapeStyle(.primary) : AnyShapeStyle(.tint))
                 Text(MeetingTranscript.clock(turn.start))

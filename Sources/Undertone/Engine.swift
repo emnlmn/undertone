@@ -6,10 +6,23 @@ import UndertoneCore
 /// Parakeet TDT 0.6B v3 on Core ML, on the Neural Engine, through FluidAudio: the same model Otai listens with (ADR 0104 there).
 /// The first load downloads the model (about 470 MB, into FluidAudio's cache) and compiles it for the Neural Engine (25-40 s);
 /// later launches load it in under a second.
+/// The language hint: nil is automatic (the model recognises the language). A hint makes the decoder skip tokens of another
+/// script, which keeps a language away from its look-alikes; it does not force the language.
+enum SpokenLanguage {
+    private static let key = "spokenLanguage"
+    static var chosen: Language? {
+        get { UserDefaults.standard.string(forKey: key).flatMap(Language.init(rawValue:)) }
+        set { UserDefaults.standard.set(newValue?.rawValue, forKey: key) }
+    }
+    static func name(_ language: Language) -> String {
+        Locale.current.localizedString(forLanguageCode: language.rawValue)?.localizedCapitalized ?? language.rawValue
+    }
+}
+
 actor Engine {
     enum Failure: LocalizedError {
         case notReady
-        var errorDescription: String? { "The speech model is not loaded yet." }
+        var errorDescription: String? { String(localized: "The speech model is not loaded yet.") }
     }
 
     /// The model. `.ultra` is FluidAudio's newer post-training of v3, same contract; v3 is what Otai measured on Italian.
@@ -50,7 +63,7 @@ actor Engine {
     func transcribe(file: URL) async throws -> String {
         guard let manager else { throw Failure.notReady }
         var state = TdtDecoderState.make(decoderLayers: await manager.decoderLayerCount)
-        return try await manager.transcribe(file, decoderState: &state).text
+        return try await manager.transcribe(file, decoderState: &state, language: SpokenLanguage.chosen).text
     }
 
     /// The text of 16 kHz mono samples. A recording under one second is padded with silence: the model refuses very short input.
@@ -61,7 +74,7 @@ actor Engine {
         let shortest = Int(Self.sampleRate)
         if audio.count < shortest { audio += [Float](repeating: 0, count: shortest - audio.count) }
         var state = TdtDecoderState.make(decoderLayers: await manager.decoderLayerCount)
-        let result = try await manager.transcribe(audio, decoderState: &state)
+        let result = try await manager.transcribe(audio, decoderState: &state, language: SpokenLanguage.chosen)
         if !quietly { log.info("Read \(Double(samples.count) / Self.sampleRate, format: .fixed(precision: 1)) s of speech in \(result.processingTime, format: .fixed(precision: 2)) s") }
         return (result.text, result.processingTime)
     }

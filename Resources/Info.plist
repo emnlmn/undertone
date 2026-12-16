@@ -30,6 +30,16 @@
 	<string>Undertone listens only while you hold fn, and writes down what you say on this Mac.</string>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>The Notetaker writes down what the call says on this Mac, beside what you say. Nothing leaves the Mac and no audio is kept.</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>it</string>
+		<string>es</string>
+		<string>fr</string>
+		<string>de</string>
+	</array>
 	<key>NSHumanReadableCopyright</key>
 	<string>Speech model: NVIDIA Parakeet TDT 0.6B v3 (CC-BY-4.0), Core ML conversion by FluidInference (CC-BY-4.0), FluidAudio (Apache-2.0).</string>
 </dict>

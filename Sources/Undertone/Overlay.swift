@@ -55,7 +55,7 @@ final class Overlay {
         /// Under the pointer, on the open idle pill: the Notetaker's half rather than the microphone's.
         var overNote = false
         /// What the microphone's hint says: "Dictate", or why it cannot yet.
-        var hint = "Loading…"
+        var hint = String(localized: "Loading…")
         var hintKey: String?
         var banner: Banner?
         /// The model's download and preparation, 0...1, while it lasts.
@@ -296,7 +296,7 @@ final class Overlay {
         // VoiceOver hears it: the pill never takes the focus, so nothing else would tell it.
         NSAccessibility.post(
             element: NSApp as Any, notification: .announcementRequested,
-            userInfo: [.announcement: "\(title). Take notes with Option M.", .priority: NSAccessibilityPriorityLevel.high.rawValue]
+            userInfo: [.announcement: String(localized: "\(title). Take notes with Option M."), .priority: NSAccessibilityPriorityLevel.high.rawValue]
         )
     }
 
@@ -684,7 +684,7 @@ private struct PillView: View {
             } else if model.notch == nil {
                 RestingBar(progress: model.progress)
             } else {
-                Color.clear.accessibilityLabel("Undertone, ready")
+                Color.clear.accessibilityLabel(String(localized: "Undertone, ready"))
             }
         }
         .id(face)
@@ -696,7 +696,7 @@ private struct PillView: View {
         switch model.mode {
         case .idle:
             IconButton(
-                symbol: "mic.fill", label: "Start dictation", hint: "Hold fn to dictate, or click for hands-free",
+                symbol: "mic.fill", label: String(localized: "Start dictation"), hint: String(localized: "Hold fn to dictate, or click for hands-free"),
                 highlighted: !model.overNote, tint: .white, lit: lit, action: model.onMicrophone
             )
         case .listening(let handsFree, let note, _):
@@ -722,7 +722,7 @@ private struct PillView: View {
         case .idle:
             if model.hovering {
                 IconButton(
-                    symbol: "record.circle", label: "Start Notetaker", hint: "Option-M",
+                    symbol: "record.circle", label: String(localized: "Start Notetaker"), hint: "Option-M",
                     highlighted: model.overNote, round: true, tint: .white, lit: lit, action: model.onNote
                 )
             } else {
@@ -734,7 +734,7 @@ private struct PillView: View {
                 // only one side of a call.
                 HStack(spacing: Metrics.gap) {
                     Elapsed(since: since)
-                    RoundButton(symbol: "checkmark", label: "End the note", filled: true, action: model.onFinish)
+                    RoundButton(symbol: "checkmark", label: String(localized: "End the note"), filled: true, action: model.onFinish)
                 }
             } else {
                 HStack(spacing: Metrics.gap) {
@@ -848,7 +848,7 @@ private struct ProgressLine: View {
         }
         .frame(height: 4)
         .accessibilityElement()
-        .accessibilityLabel("Preparing the speech model, \(Int(progress * 100)) percent")
+        .accessibilityLabel(String(localized: "Preparing the speech model, \(Int(progress * 100)) percent"))
     }
 }
 
@@ -884,7 +884,7 @@ private struct RestingBar: View {
         }
         .padding(2)
         .accessibilityElement()
-        .accessibilityLabel(progress.map { "Preparing the speech model, \(Int($0 * 100)) percent" } ?? "Undertone, ready")
+        .accessibilityLabel(progress.map { String(localized: "Preparing the speech model, \(Int($0 * 100)) percent") } ?? String(localized: "Undertone, ready"))
     }
 }
 
@@ -1005,7 +1005,7 @@ private struct RecordDot: View {
                 .frame(width: 7, height: 7)
                 .opacity(reduceMotion ? 1 : 0.55 + 0.45 * (0.5 + 0.5 * cos(t * 2 * .pi / 1.6)))
         }
-        .accessibilityLabel("Recording a note")
+        .accessibilityLabel(String(localized: "Recording a note"))
     }
 }
 
@@ -1112,7 +1112,7 @@ private struct CloseRing: View {
             .contentShape(Circle())
         }
         .buttonStyle(PillPress())
-        .accessibilityLabel("Dismiss")
+        .accessibilityLabel(String(localized: "Dismiss"))
     }
 }
 
@@ -1162,7 +1162,7 @@ private struct Offer: View {
                 .modifier(CardButton())
             }
             .buttonStyle(PillPress())
-            .accessibilityLabel("Take notes, Option M")
+            .accessibilityLabel(String(localized: "Take notes, Option M"))
         }
     }
 }
@@ -1173,8 +1173,8 @@ private struct Done: View {
 
     static let spacing: CGFloat = 6
 
-    static func count(_ words: Int) -> String { words == 1 ? "1 word" : "\(words) words" }
-    static func time(_ seconds: Double) -> String { String(format: "%.1f s", max(seconds, 0.1)) }
+    static func count(_ words: Int) -> String { String(localized: "\(words) words") }
+    static func time(_ seconds: Double) -> String { String(format: String(localized: "%.1f s"), max(seconds, 0.1)) }
 
     /// The text's width: its measured words and the spacing between them. The check is on the island's other side.
     @MainActor static func width(words: Int, seconds: Double) -> CGFloat {
@@ -1323,9 +1323,9 @@ private struct HoverHint: View {
     var body: some View {
         Group {
             if overNote {
-                line("Start Notetaker", key: "⌥M")
+                line(String(localized: "Start Notetaker"), key: "⌥M")
             } else {
-                line(hintKey == nil ? hint : "Dictate", key: hintKey)
+                line(hintKey == nil ? hint : String(localized: "Dictate"), key: hintKey)
             }
         }
         .id(overNote)

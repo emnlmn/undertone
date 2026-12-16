@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Undertone",
+    defaultLocalization: "en",
     platforms: [.macOS(.v14)],
     products: [
         .executable(name: "Undertone", targets: ["Undertone"]),
@@ -19,7 +20,8 @@ let package = Package(
             dependencies: [
                 "UndertoneCore",
                 .product(name: "FluidAudio", package: "FluidAudio"),
-            ]
+            ],
+            resources: [.process("Resources/Localizable.xcstrings")]
         ),
         .testTarget(name: "UndertoneCoreTests", dependencies: ["UndertoneCore"]),
     ]

@@ -1,4 +1,5 @@
 import AppKit
+import FluidAudio
 import ServiceManagement
 import UndertoneCore
 
@@ -31,25 +32,25 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
         if let problem = controller.problem { menu.addItem(disabled(problem)) }
         if Permissions.microphone != .authorized {
-            menu.addItem(action("Allow Microphone…") { [weak controller] in controller?.askMicrophone() })
+            menu.addItem(action(String(localized: "Allow Microphone…")) { [weak controller] in controller?.askMicrophone() })
         }
         if !Permissions.accessibility {
-            menu.addItem(action("Allow Accessibility…") { Permissions.promptAccessibility(); Permissions.openAccessibilitySettings() })
+            menu.addItem(action(String(localized: "Allow Accessibility…")) { Permissions.promptAccessibility(); Permissions.openAccessibilitySettings() })
         }
         if menu.items.count > 0 { menu.addItem(.separator()) }
 
-        menu.addItem(submenu("Past Notes", notesMenu()))
-        let note = action(controller.isTakingNote ? "Stop Note" : "Start Note") { [weak controller] in controller?.toggleNote() }
+        menu.addItem(submenu(String(localized: "Past Notes"), notesMenu()))
+        let note = action(controller.isTakingNote ? String(localized: "Stop Note") : String(localized: "Start Note")) { [weak controller] in controller?.toggleNote() }
         note.keyEquivalent = "m"
         note.keyEquivalentModifierMask = .option
         menu.addItem(note)
         if controller.isTakingNote {
-            menu.addItem(action("Show Note") { [weak controller] in controller?.showNote() })
+            menu.addItem(action(String(localized: "Show Note")) { [weak controller] in controller?.showNote() })
         }
 
         menu.addItem(.separator())
         let dictations = Array(controller.history.entries.prefix(20))
-        let last = action("Copy Last Dictation") { if let text = dictations.first?.text { Inserter.copy(text) } }
+        let last = action(String(localized: "Copy Last Dictation")) { if let text = dictations.first?.text { Inserter.copy(text) } }
         last.isEnabled = !dictations.isEmpty
         menu.addItem(last)
         let past = NSMenu()
@@ -59,20 +60,23 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             past.addItem(row)
         }
         if !dictations.isEmpty { past.addItem(.separator()) }
-        past.addItem(action("Show History File") { NSWorkspace.shared.activateFileViewerSelecting([Paths.history]) })
-        menu.addItem(submenu("Past Dictations", past))
+        past.addItem(action(String(localized: "Show History File")) { NSWorkspace.shared.activateFileViewerSelecting([Paths.history]) })
+        menu.addItem(submenu(String(localized: "Past Dictations"), past))
 
         menu.addItem(.separator())
-        menu.addItem(submenu("Microphone", microphoneMenu()))
-        menu.addItem(submenu("Settings", settingsMenu()))
+        menu.addItem(submenu(String(localized: "Microphone"), microphoneMenu()))
+        menu.addItem(submenu(String(localized: "Spoken Language") + (SpokenLanguage.chosen.map { ": " + SpokenLanguage.name($0) } ?? ""), languageMenu()))
+        menu.addItem(submenu(String(localized: "Settings"), settingsMenu()))
 
         menu.addItem(.separator())
         if let update = Updates.shared.available {
-            menu.addItem(action("Update available: \(update.version) — Download…") { Updates.shared.open() })
+            menu.addItem(action(String(localized: "Download Undertone \(update.version)…")) { Updates.shared.open() })
         }
-        menu.addItem(action("Check for Updates…") { Updates.shared.checkNow() })
-        menu.addItem(disabled("Undertone \(Updates.currentVersion)"))
-        menu.addItem(action("Quit Undertone", key: "q") { NSApp.terminate(nil) })
+        menu.addItem(action(String(localized: "Check for Updates…")) { Updates.shared.checkNow() })
+        menu.addItem(disabled(String(localized: "Version \(Updates.currentVersion)")))
+
+        menu.addItem(.separator())
+        menu.addItem(action(String(localized: "Quit Undertone"), key: "q") { NSApp.terminate(nil) })
     }
 
     private func notesMenu() -> NSMenu {
@@ -80,9 +84,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         for note in Notes.recent(10) {
             list.addItem(action(Self.noteDate(note.date)) { NSWorkspace.shared.open(note.url) })
         }
-        if list.items.isEmpty { list.addItem(disabled("No notes yet")) }
+        if list.items.isEmpty { list.addItem(disabled(String(localized: "No notes yet"))) }
         list.addItem(.separator())
-        list.addItem(action("Open Notes Folder") {
+        list.addItem(action(String(localized: "Open Notes Folder")) {
             try? FileManager.default.createDirectory(at: Notes.folder, withIntermediateDirectories: true)
             NSWorkspace.shared.open(Notes.folder)
         })
@@ -91,7 +95,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     private func microphoneMenu() -> NSMenu {
         let list = NSMenu()
-        let automatic = action("Automatic" + (Microphones.current().map { " (\($0.name))" } ?? "")) { Microphones.chosenUID = nil }
+        let automatic = action(String(localized: "Automatic") + (Microphones.current().map { " (\($0.name))" } ?? "")) { Microphones.chosenUID = nil }
         automatic.state = Microphones.chosenUID == nil ? .on : .off
         list.addItem(automatic)
         list.addItem(.separator())
@@ -104,34 +108,48 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         return list
     }
 
+    private func languageMenu() -> NSMenu {
+        let list = NSMenu()
+        let automatic = action(String(localized: "Automatic")) { SpokenLanguage.chosen = nil }
+        automatic.state = SpokenLanguage.chosen == nil ? .on : .off
+        list.addItem(automatic)
+        list.addItem(.separator())
+        for language in Language.allCases.sorted(by: { SpokenLanguage.name($0) < SpokenLanguage.name($1) }) {
+            let row = action(SpokenLanguage.name(language)) { SpokenLanguage.chosen = language }
+            row.state = SpokenLanguage.chosen == language ? .on : .off
+            list.addItem(row)
+        }
+        return list
+    }
+
     private func settingsMenu() -> NSMenu {
         let list = NSMenu()
-        let offers = action("Offer Notes for Calls") { [weak controller] in controller?.offersNotesForCalls.toggle() }
+        let offers = action(String(localized: "Offer Notes for Calls")) { [weak controller] in controller?.offersNotesForCalls.toggle() }
         offers.state = controller.offersNotesForCalls ? .on : .off
         list.addItem(offers)
-        let pill = action("Show Pill When Idle") { [weak controller] in controller?.showsPillWhenIdle.toggle() }
+        let pill = action(String(localized: "Show Pill When Idle")) { [weak controller] in controller?.showsPillWhenIdle.toggle() }
         pill.state = controller.showsPillWhenIdle ? .on : .off
         list.addItem(pill)
-        let sounds = action("Play Sounds") { Sounds.on.toggle() }
+        let sounds = action(String(localized: "Play Sounds")) { Sounds.on.toggle() }
         sounds.state = Sounds.on ? .on : .off
         list.addItem(sounds)
         if Smart.isAvailable {
-            let dictation = action("Smart Cleanup in Dictation") { Smart.toggle(Smart.dictationKey) }
+            let dictation = action(String(localized: "Smart Cleanup in Dictation")) { Smart.toggle(Smart.dictationKey) }
             dictation.state = Smart.inDictation ? .on : .off
             list.addItem(dictation)
-            let notes = action("Smart Cleanup in Notes") { Smart.toggle(Smart.notesKey) }
+            let notes = action(String(localized: "Smart Cleanup in Notes")) { Smart.toggle(Smart.notesKey) }
             notes.state = Smart.inNotes ? .on : .off
             list.addItem(notes)
         }
-        let login = action("Launch at Login") {
+        let login = action(String(localized: "Launch at Login")) {
             let service = SMAppService.mainApp
             if service.status == .enabled { try? service.unregister() } else { try? service.register() }
         }
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         list.addItem(login)
         list.addItem(.separator())
-        list.addItem(action("Edit Vocabulary…") { NSWorkspace.shared.open(Paths.vocabulary) })
-        list.addItem(action("Show Welcome…") { [weak controller] in controller?.showWelcome() })
+        list.addItem(action(String(localized: "Edit Vocabulary…")) { NSWorkspace.shared.open(Paths.vocabulary) })
+        list.addItem(action(String(localized: "Show Welcome…")) { [weak controller] in controller?.showWelcome() })
         return list
     }
 
@@ -143,7 +161,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     private static let noteFormat: DateFormatter = {
         let f = DateFormatter()
-        f.locale = Locale(identifier: "en_GB")
+        f.locale = Locale.current
         f.dateFormat = "d MMMM, HH:mm"
         return f
     }()
@@ -153,7 +171,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let text = noteFormat.string(from: date)
         let calendar = Calendar.current
         guard calendar.isDateInToday(date) || calendar.isDateInYesterday(date) else { return text }
-        return (calendar.isDateInToday(date) ? "Today" : "Yesterday") + text[text.firstIndex(of: ",")!...]
+        return (calendar.isDateInToday(date) ? String(localized: "Today") : String(localized: "Yesterday")) + text[text.firstIndex(of: ",")!...]
     }
 
     private static func excerpt(_ text: String) -> String {

@@ -10,7 +10,7 @@ import UndertoneCore
 final class Recorder: @unchecked Sendable {
     enum Failure: LocalizedError {
         case noInput
-        var errorDescription: String? { "No microphone is available." }
+        var errorDescription: String? { String(localized: "No microphone is available.") }
     }
 
     /// Called on the audio thread with the level of each buffer, 0...1.

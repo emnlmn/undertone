@@ -52,7 +52,7 @@ final class Controller {
     private var writing = 0
 
     private(set) var history = History()
-    private(set) var model: ModelState = .loading("Starting…") {
+    private(set) var model: ModelState = .loading(String(localized: "Starting…")) {
         didSet { updateHint() }
     }
 
@@ -60,7 +60,7 @@ final class Controller {
     var problem: String? {
         switch model {
         case .loading(let what): what
-        case .failed(let why): "The speech model failed: \(why)"
+        case .failed(let why): String(localized: "The speech model failed: \(why)")
         case .ready: nil
         }
     }
@@ -179,7 +179,7 @@ final class Controller {
         note.call = call?.name
         overlay.show(.listening(handsFree: true, note: true, since: note.started))
         Sounds.playStart()
-        overlay.banner("Notetaker · \(microphone?.name ?? "no microphone")", for: 2)
+        overlay.banner(String(localized: "Notetaker · \(microphone?.name ?? String(localized: "no microphone"))"), for: 2)
         showWindow(note)
     }
 
@@ -214,8 +214,8 @@ final class Controller {
         guard count >= 2 else { return }
         declines[app.bundleID] = 0
         overlay.banner(
-            "Stop offering notes for \(app.name)?",
-            action: ("Stop Offering", { [weak self] in self?.notOffered.insert(app.bundleID) }),
+            String(localized: "Stop offering notes for \(app.name)?"),
+            action: (String(localized: "Stop Offering"), { [weak self] in self?.notOffered.insert(app.bundleID) }),
             for: 6
         )
     }
@@ -239,11 +239,11 @@ final class Controller {
             if overlay.model.mode == .writing { overlay.hide() }
             guard let note else { return }
             if note.file == nil {
-                overlay.banner("Nothing heard.", for: 2)
+                overlay.banner(String(localized: "Nothing heard."), for: 2)
             } else {
                 let words = note.transcript.lines.reduce(0) { $0 + $1.text.split(whereSeparator: \.isWhitespace).count }
                 overlay.banner(
-                    (callEnded ? "Call ended · " : "") + "Note saved · \(words) words",
+                    (callEnded ? String(localized: "Call ended · ") : "") + String(localized: "Note saved · \(words) words"),
                     action: ("Open", { [weak self] in self?.noteWindow.focus() }), for: 6
                 )
             }
@@ -255,7 +255,7 @@ final class Controller {
     func preview(_ state: String) {
         overlay.model.hovering = state == "hover" || state == "notehover"
         overlay.model.overNote = state == "notehover"
-        if overlay.model.hovering { overlay.setHint("Dictate", key: "fn") }
+        if overlay.model.hovering { overlay.setHint(String(localized: "Dictate"), key: "fn") }
         let voice = (0..<Overlay.Model.bars).map { i in Float(0.15 + 0.75 * abs(sin(Double(i) * 0.55) * cos(Double(i) * 0.21))) }
         switch state {
         case "loading": overlay.setProgress(0.42); overlay.show(.idle)
@@ -270,7 +270,7 @@ final class Controller {
                 let level = Float(max(0, sin(t * 2.1)) * (0.35 + 0.65 * abs(sin(t * 7.3) * cos(t * 3.1))))
                 MainActor.assumeIsolated { self?.overlay.push(level: level) }
             }
-            if state == "hold" { overlay.banner("Using MacBook Pro Microphone", for: 600) }
+            if state == "hold" { overlay.banner(String(localized: "Using MacBook Pro Microphone"), for: 600) }
         case "writing":
             overlay.show(.listening(handsFree: false, note: false, since: Date()))
             overlay.model.levels = voice
@@ -278,16 +278,16 @@ final class Controller {
             overlay.show(.writing)
         case let done where done.hasPrefix("done"):
             overlay.show(.done(words: Int(done.dropFirst(5)) ?? 23, seconds: 0.18))
-        case "cancelled": overlay.banner("Transcript cancelled", action: ("Undo", {}), for: 600)
-        case "saved": overlay.banner("Note saved · 412 words", action: ("Open", {}), for: 600)
+        case "cancelled": overlay.banner(String(localized: "Transcript cancelled"), action: (String(localized: "Undo"), {}), for: 600)
+        case "saved": overlay.banner(String(localized: "Note saved · 412 words"), action: (String(localized: "Open"), {}), for: 600)
         case "silent":
-            overlay.banner("Is your microphone muted?", detail: "Nothing came from MacBook Pro Microphone.",
-                           action: ("Change Microphone", {}), for: 20)
+            overlay.banner(String(localized: "Is your microphone muted?"), detail: String(localized: "Nothing came from MacBook Pro Microphone."),
+                           action: (String(localized: "Change Microphone"), {}), for: 20)
         case "failed":
-            overlay.banner("Couldn't write it down", detail: "The speech model stopped answering.", for: 20)
+            overlay.banner(String(localized: "Couldn't write it down"), detail: String(localized: "The speech model stopped answering."), for: 20)
         case "offer":
             let icon = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.Chrome").map { NSWorkspace.shared.icon(forFile: $0.path) }
-            overlay.offer("Mic on in Chrome", line: "In a call? Take notes on this Mac.", icon: icon, for: 600, take: {}, decline: {})
+            overlay.offer(String(localized: "Mic on in Chrome"), line: String(localized: "In a call? Take notes on this Mac."), icon: icon, for: 600, take: {}, decline: {})
         default: overlay.show(.idle)
         }
     }
@@ -297,7 +297,7 @@ final class Controller {
     private func loadModel() {
         let (terms, modified) = Paths.readVocabulary()
         vocabularyModified = modified
-        model = .loading("Loading the speech model…")
+        model = .loading(String(localized: "Loading the speech model…"))
         setup.update(.finding)
         // The controller lives as long as the app: strong captures are fine here.
         Task {
@@ -328,9 +328,9 @@ final class Controller {
     nonisolated private static func describe(_ progress: DownloadProgress) -> String {
         let percent = Int((progress.fractionCompleted * 100).rounded())
         switch progress.phase {
-        case .listing: return "Finding the speech model…"
-        case .downloading: return "Downloading the speech model · \(percent)%"
-        case .compiling: return "Preparing the model for the Neural Engine (once, about a minute)…"
+        case .listing: return String(localized: "Finding the speech model…")
+        case .downloading: return String(localized: "Downloading the speech model · \(percent)%")
+        case .compiling: return String(localized: "Preparing the model for the Neural Engine (once, about a minute)…")
         }
     }
 
@@ -353,9 +353,9 @@ final class Controller {
     /// What the microphone's hint on the open idle pill says.
     private func updateHint() {
         switch model {
-        case .ready: overlay.setHint("Dictate", key: "fn")
+        case .ready: overlay.setHint(String(localized: "Dictate"), key: "fn")
         case .loading(let what): overlay.setHint(what, key: nil)
-        case .failed: overlay.setHint("The speech model failed: see the menu", key: nil)
+        case .failed: overlay.setHint(String(localized: "The speech model failed: see the menu"), key: nil)
         }
     }
 
@@ -377,7 +377,7 @@ final class Controller {
     private func handle(_ event: HoldGesture.Event) {
         // While a note is taken fn does not dictate (the note would hear it, and Escape in a call must not end the note).
         if notetaker.isRunning {
-            if case .fnDown = event { overlay.banner("The Notetaker is listening · ⌥M ends it", for: 2) }
+            if case .fnDown = event { overlay.banner(String(localized: "The Notetaker is listening · ⌥M ends it"), for: 2) }
             return
         }
         for action in gesture.handle(event) { perform(action) }
@@ -413,14 +413,14 @@ final class Controller {
             overlay.banner(what)
             return false
         case .failed(let why):
-            overlay.banner("The speech model failed", detail: why, for: 8)
+            overlay.banner(String(localized: "The speech model failed"), detail: why, for: 8)
             return false
         case .ready:
             break
         }
         guard Permissions.microphone == .authorized else {
             overlay.banner(
-                "Undertone needs the microphone", action: ("Allow", { [weak self] in self?.askMicrophone() }), for: 8
+                String(localized: "Undertone needs the microphone"), action: (String(localized: "Allow"), { [weak self] in self?.askMicrophone() }), for: 8
             )
             return false
         }
@@ -446,11 +446,11 @@ final class Controller {
             self.session = nil
             self.gesture.reset()
             self.overlay.hide()
-            self.overlay.banner("The microphone didn't start", detail: error.localizedDescription, for: 8)
+            self.overlay.banner(String(localized: "The microphone didn't start"), detail: error.localizedDescription, for: 8)
         }
         self.microphone = microphone?.name
         if let microphone {
-            overlay.banner("Using \(microphone.name)", for: 2)
+            overlay.banner(String(localized: "Using \(microphone.name)"), for: 2)
         } else {
             overlay.dismissBanner()
         }
@@ -475,8 +475,8 @@ final class Controller {
         }
         cancelled = (samples, session)
         overlay.banner(
-            "Transcript cancelled",
-            action: ("Undo", { [weak self] in self?.undoCancel() }),
+            String(localized: "Transcript cancelled"),
+            action: (String(localized: "Undo"), { [weak self] in self?.undoCancel() }),
             for: 5
         )
     }
@@ -508,8 +508,8 @@ final class Controller {
             // A recording of nothing but silence: the microphone is off or the wrong one (a closed lid, a muted headset).
             overlay.hide()
             overlay.banner(
-                "Is your microphone muted?", detail: "Nothing came from \(microphone ?? "the microphone").",
-                action: ("Change Microphone", { [weak self] in self?.menu?.open() }), for: 8
+                String(localized: "Is your microphone muted?"), detail: String(localized: "Nothing came from \(microphone ?? String(localized: "the microphone"))."),
+                action: (String(localized: "Change Microphone"), { [weak self] in self?.menu?.open() }), for: 8
             )
             return
         }
@@ -534,13 +534,13 @@ final class Controller {
             do {
                 await reloadVocabularyIfChanged()
                 guard let voiced = await engine.voiced(samples) else {
-                    overlay.banner("Nothing heard.", for: 1.5)
+                    overlay.banner(String(localized: "Nothing heard."), for: 1.5)
                     return
                 }
                 let (transcript, took) = try await engine.transcribe(voiced)
                 let polished = await Smart.polish(Cleanup.clean(transcript), enabled: Smart.inDictation)
                 guard let text = Insertion.text(from: polished) else {
-                    overlay.banner("Nothing heard.", for: 1.5)
+                    overlay.banner(String(localized: "Nothing heard."), for: 1.5)
                     return
                 }
                 let words = text.split(whereSeparator: \.isWhitespace).count
@@ -553,7 +553,7 @@ final class Controller {
                 }
             } catch {
                 overlay.banner(
-                    "Couldn't write it down", detail: error.localizedDescription, for: 8
+                    String(localized: "Couldn't write it down"), detail: error.localizedDescription, for: 8
                 )
             }
         }

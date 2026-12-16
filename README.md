@@ -35,7 +35,7 @@ an AI. No app to switch to, no window to copy from.
 - **Faster than typing.** A sentence is written in about 0.2 seconds after you let go. The island at the top of the screen tells
   you how many words went in and how long it took.
 - **Written properly.** Punctuation and capitals included, no "comma" or "full stop" to say.
-- **25 languages, no setting.** Undertone recognises the language you speak, so you can write in Italian, then English, then
+- **25 languages, no setting needed.** An optional hint is in the menu: Spoken Language. Undertone recognises the language you speak, so you can write in Italian, then English, then
   French without touching anything: Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek,
   Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish
   and Ukrainian.
@@ -195,7 +195,7 @@ is posted as the key code of V on an ANSI layout: right on QWERTY, QWERTZ and AZ
 - [x] Text cleanup on device: fillers, corrections, lists
 - [ ] Smart Cleanup without Apple Intelligence, for macOS 14 and 15
 - [ ] Notarized builds and automatic updates
-- [ ] A settings window: shortcut, model, language hint
+- [ ] A settings window: shortcut, model (the language hint is in the menu: Spoken Language)
 
 ## Contributing
 

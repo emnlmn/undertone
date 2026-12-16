@@ -16,9 +16,9 @@ final class SystemAudio: @unchecked Sendable {
         case format
         var errorDescription: String? {
             switch self {
-            case .tap(let status): "The Mac's sound could not be tapped (\(status))."
-            case .device(let status): "The Mac's sound could not be read (\(status))."
-            case .format: "The Mac's sound comes in a format Undertone does not read."
+            case .tap(let status): String(localized: "The Mac's sound could not be tapped (\(status)).")
+            case .device(let status): String(localized: "The Mac's sound could not be read (\(status)).")
+            case .format: String(localized: "The Mac's sound comes in a format Undertone does not read.")
             }
         }
     }
