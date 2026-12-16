@@ -28,14 +28,11 @@ iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Undertone.icns"
 rm -rf "$(dirname "$ICONSET")"
 sed -e "s/\$(BUNDLE_ID)/$BUNDLE_ID/" -e "s/\$(VERSION)/$VERSION/" -e "s/\$(BUILD)/$BUILD/" Resources/Info.plist > "$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
-# The compiled strings (Localizable.xcstrings: en, it, es, fr, de): the en.lproj folders SwiftPM puts in its resource bundle, copied
-# into the app's Resources, before signing, so the app finds them in its main bundle.
-LPROJ_COUNT=0
-while IFS= read -r -d '' LPROJ; do
-  cp -R "$LPROJ" "$APP/Contents/Resources/"
-  LPROJ_COUNT=$((LPROJ_COUNT + 1))
-done < <(find "$BIN/Undertone_Undertone.bundle" -name '*.lproj' -type d -print0)
-[[ "$LPROJ_COUNT" -gt 0 ]] || { echo "No .lproj folders in $BIN/Undertone_Undertone.bundle" >&2; exit 1; }
+# The strings (Localizable.xcstrings: en, it, es, fr, de), compiled here into one .lproj folder per language in the app's
+# Resources, before signing, so the app finds them in its main bundle. Compiling here, and not leaving it to SwiftPM,
+# gives the same result on any Xcode: an older one leaves the catalog uncompiled in its resource bundle.
+xcrun xcstringstool compile --output-directory "$APP/Contents/Resources" Sources/Undertone/Resources/Localizable.xcstrings
+[[ -d "$APP/Contents/Resources/en.lproj" ]] || { echo "The strings were not compiled" >&2; exit 1; }
 
 if [[ -z "${SIGN_IDENTITY:-}" ]]; then
   SIGN_IDENTITY="$(security find-identity -v -p codesigning | grep -Eo '"(Developer ID Application|Apple Development): [^"]+"' | head -1 | tr -d '"' || true)"
