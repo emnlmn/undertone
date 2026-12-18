@@ -103,6 +103,8 @@ inside a window has a shadow.
   are one mark with their count. A click opens them large, one at a time with arrows, with their text to select and copy. Above, a filmstrip of every picture under the toolbar: the one of the part being read lit, the others at half;
   a click on a frame scrolls the transcript to it, and scrolling moves the light. The transcript follows what is said only
   while it is at the end; scrolled back, a floating "New text" button takes it there.
+- **Slides in the note's toolbar:** one plain button with two states, like a card's switch: off an empty frame and the
+  word in grey, on the frame full and the word in `on` green. No switch inside a button, no green fill.
 - **Hint:** a capsule of paper with one line: the action and its key.
 - **Mark:** a capsule with three bars cut out (five while recording); template in the menu bar, black on `tile` as the
   icon.

@@ -124,20 +124,16 @@ private struct NoteView: View {
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         if model.recording, let slides = model.slides {
             ToolbarItem(placement: .primaryAction) {
-                // The toolbar drops a switch's own label: the word stands beside it, and a click on it flips the switch too.
-                HStack(spacing: 7) {
-                    Text("Slides")
-                        .font(.callout.weight(slides ? .semibold : .regular))
-                        .foregroundStyle(slides ? Self.on : .secondary)
-                        .onTapGesture { actions.slides(!slides) }
-                    Toggle("Slides", isOn: Binding(get: { slides }, set: { actions.slides($0) }))
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .controlSize(.mini)
-                        .tint(Self.on)
+                // One button, two states, as a card's switch: off an empty frame and the word in grey; on the frame full and
+                // the word in `on` green (the One Green Rule: the mark and the word, never a fill).
+                Button { actions.slides(!slides) } label: {
+                    Label("Slides", systemImage: slides ? "rectangle.inset.filled" : "rectangle")
+                        .labelStyle(.titleAndIcon)
+                        .foregroundStyle(slides ? AnyShapeStyle(Self.on) : AnyShapeStyle(.secondary))
+                        .contentTransition(.symbolEffect(.replace))
                 }
-                .padding(.horizontal, 6)
-                .animation(.spring(response: 0.26, dampingFraction: 0.8), value: slides)
+                .animation(.easeOut(duration: 0.15), value: slides)
+                .accessibilityValue(Text(slides ? "On" : "Off"))
                 .help(slides ? "Keeping what is shared in the call. Click to stop." : "Keep what is shared in the call in this note")
             }
         }
@@ -369,7 +365,7 @@ private struct Filmstrip: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
                     ForEach(shots, id: \.path) { shot in
-                        StripFrame(shot: shot, lit: current == nil || shot.path == current) { select(shot.path) }
+                        StripFrame(shot: shot, lit: current == nil || shot.path == current, shots: shots) { select(shot.path) }
                             .id(shot.path)
                             .transition(reduceMotion ? .opacity : .scale(scale: 0.6, anchor: .bottom).combined(with: .opacity))
                     }
@@ -480,11 +476,15 @@ private extension Int {
     func clamped(_ low: Int, _ high: Int) -> Int { Swift.min(Swift.max(self, low), high) }
 }
 
+/// A frame of the filmstrip: a click goes to it in the transcript; a double click, or the button that shows under the
+/// pointer, opens it large, with the others of the note on either side.
 private struct StripFrame: View {
     let shot: MeetingTranscript.Shot
     let lit: Bool
+    let shots: [MeetingTranscript.Shot]
     let action: () -> Void
     @State private var hovered = false
+    @State private var opened = false
 
     var body: some View {
         Button(action: action) {
@@ -496,6 +496,23 @@ private struct StripFrame: View {
                         RoundedRectangle(cornerRadius: 5, style: .continuous)
                             .strokeBorder(lit ? Color.primary.opacity(0.9) : Color(nsColor: .separatorColor), lineWidth: lit ? 1.5 : 1)
                     }
+                    .overlay(alignment: .topTrailing) {
+                        if hovered {
+                            Button { opened = true } label: {
+                                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                    .font(.system(size: 8, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 18, height: 18)
+                                    .background(.black.opacity(0.6), in: Circle())
+                                    .contentShape(Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .padding(3)
+                            .help("Open")
+                            .accessibilityLabel(Text("Open"))
+                            .transition(.opacity)
+                        }
+                    }
                 Text(MeetingTranscript.clock(shot.start))
                     .font(.system(size: 10, weight: lit ? .semibold : .regular).monospacedDigit())
                     .foregroundStyle(lit ? .primary : .secondary)
@@ -505,13 +522,18 @@ private struct StripFrame: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .simultaneousGesture(TapGesture(count: 2).onEnded { opened = true })
         .onHover { hovered = $0 }
+        .popover(isPresented: $opened, arrowEdge: .bottom) {
+            SlideViewer(shots: shots, start: shots.firstIndex { $0.path == shot.path } ?? 0)
+        }
         .animation(.spring(response: 0.3, dampingFraction: 0.86), value: lit)
         .animation(.easeOut(duration: 0.15), value: hovered)
         .help(Text("Shared screen at \(MeetingTranscript.clock(shot.start))"))
         .accessibilityLabel(Text("Shared screen at \(MeetingTranscript.clock(shot.start))"))
         .accessibilityAddTraits(lit ? .isSelected : [])
         .contextMenu {
+            Button("Open") { opened = true }
             Button("Open in Preview") { NSWorkspace.shared.open(Notes.folder.appendingPathComponent(shot.path)) }
             if !shot.text.isEmpty {
                 Button("Copy Text") { ScreenText.copy(shot.text) }
@@ -547,7 +569,7 @@ private struct ShotMark: View {
         .animation(.easeOut(duration: 0.15), value: lit || hovered)
         .help(Text(label))
         .accessibilityLabel(Text(label))
-        .popover(isPresented: $opened, arrowEdge: .leading) { SlideViewer(shots: shots) }
+        .popover(isPresented: $opened, arrowEdge: .bottom) { SlideViewer(shots: shots) }
     }
 
     private var label: String {
@@ -558,9 +580,21 @@ private struct ShotMark: View {
 /// A picture large, over the transcript: a click opens it in Preview. Under it, the text read in it, to select or copy.
 /// Pictures shown at one point, large: one at a time, with arrows (and the arrow keys) when there are more. A click opens
 /// the picture in Preview. Under it, the text read in it, to select or copy.
+///
+/// Its size is set once, from the screen, and holds while the picture loads and from one picture to the next: a popover that
+/// changes size is moved again by the system, and on a small screen it would shift from side to side.
 private struct SlideViewer: View {
     let shots: [MeetingTranscript.Shot]
-    @State private var index = 0
+    @State private var index: Int
+    private let stage: CGSize
+
+    init(shots: [MeetingTranscript.Shot], start: Int = 0) {
+        self.shots = shots
+        _index = State(initialValue: min(max(0, start), shots.count - 1))
+        let screen = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1440, height: 900)
+        let width = min(620, screen.width - 120)
+        stage = CGSize(width: width, height: min(width * 10 / 16, screen.height - 380))
+    }
 
     private var shot: MeetingTranscript.Shot { shots[min(index, shots.count - 1)] }
 
@@ -569,9 +603,9 @@ private struct SlideViewer: View {
             Button { NSWorkspace.shared.open(Notes.folder.appendingPathComponent(shot.path)) } label: {
                 ShotImage(path: shot.path, size: nil)
                     .id(shot.path)
-                    .aspectRatio(contentMode: .fit)
-                    .frame(maxWidth: 620, maxHeight: 400)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .frame(width: stage.width, height: stage.height)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("Open in Preview")
@@ -599,7 +633,8 @@ private struct SlideViewer: View {
             ScreenText(lines: shot.text, time: shot.start)
                 .id(shot.path)
         }
-        .frame(width: 644)
+        .frame(width: stage.width + 24)
+        .fixedSize()
     }
 }
 
@@ -631,6 +666,9 @@ private struct ScreenText: View {
     let lines: [String]
     let time: Double
     @State private var copied = false
+
+    /// The text's own height, the same with one line or a hundred, and while it is read: the viewer keeps its size.
+    static let height: CGFloat = 150
 
     static func copy(_ lines: [String]) {
         NSPasteboard.general.clearContents()
@@ -671,7 +709,8 @@ private struct ScreenText: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 16)
-                .padding(.bottom, 14)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .frame(height: Self.height)
             } else {
                 ScrollView {
                     Text(lines.joined(separator: "\n"))
@@ -683,7 +722,7 @@ private struct ScreenText: View {
                         .padding(.horizontal, 16)
                         .padding(.bottom, 14)
                 }
-                .frame(height: min(220, CGFloat(lines.count) * 21 + 14))
+                .frame(height: Self.height)
             }
         }
     }

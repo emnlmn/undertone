@@ -438,7 +438,7 @@ final class Controller {
             // The newest note folder with pictures, read again as a call still recording, to look at the window's layout.
             let note = NoteModel(started: Date().addingTimeInterval(-530))
             note.call = "Meet"
-            note.slides = true
+            note.slides = !CommandLine.arguments.contains("off")
             note.macSound = .heard
             let folders = (try? FileManager.default.contentsOfDirectory(atPath: Notes.folder.path)) ?? []
             if let folder = folders.filter({ !$0.hasSuffix(".md") }).sorted().last,
