@@ -444,7 +444,7 @@ final class Controller {
             if let folder = folders.filter({ !$0.hasSuffix(".md") }).sorted().last,
                let pictures = try? FileManager.default.contentsOfDirectory(atPath: Notes.folder.appendingPathComponent(folder).path) {
                 // `--preview notewindow many`: forty pictures, the same few again under paths of their own.
-                let names = pictures.sorted().filter { $0.hasSuffix(".png") }
+                let names = pictures.sorted().filter { name in [".png", ".avif", ".jpg"].contains { name.hasSuffix($0) } }
                 let count = CommandLine.arguments.contains("many") ? 40 : names.count
                 for i in 0..<count where !names.isEmpty {
                     let name = names[i % names.count]

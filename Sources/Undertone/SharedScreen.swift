@@ -228,20 +228,27 @@ final class SharedScreen {
     /// The reads waiting, in order: each starts when the one before is done, and goes on after the note ends.
     private var reading: Task<Void, Never>?
 
-    /// Writes the picture as PNG, named by its time in the note ("12-04.png"), and hands it to the note.
+    /// Writes the picture, named by its time in the note ("12-04.avif"), and hands it to the note. AVIF, an open format every
+    /// browser and Markdown app shows, a sixth of a PNG for a slide (82 KB for 525) with its text as sharp; JPEG where macOS
+    /// cannot write AVIF.
     private func keep(_ image: CGImage, at time: Double, folder: URL) async {
-        let name = MeetingTranscript.clock(time).replacingOccurrences(of: ":", with: "-") + ".png"
-        let url = folder.appendingPathComponent(name)
-        let written = await Task.detached { () -> Bool in
+        let stem = MeetingTranscript.clock(time).replacingOccurrences(of: ":", with: "-")
+        let written = await Task.detached { () -> String? in
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            guard let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else { return false }
-            CGImageDestinationAddImage(destination, image, nil)
-            return CGImageDestinationFinalize(destination)
+            for (type, ext, quality) in [("public.avif", "avif", 0.65), ("public.jpeg", "jpg", 0.8)] {
+                let url = folder.appendingPathComponent(stem + "." + ext)
+                guard let destination = CGImageDestinationCreateWithURL(url as CFURL, type as CFString, 1, nil) else { continue }
+                CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+                if CGImageDestinationFinalize(destination) { return stem + "." + ext }
+                try? FileManager.default.removeItem(at: url)
+            }
+            return nil
         }.value
-        guard written else {
+        guard let name = written else {
             log.error("Picture not written")
             return
         }
+        let url = folder.appendingPathComponent(name)
         log.info("Shared screen kept at \(name, privacy: .public)")
         let path = folder.lastPathComponent + "/" + name
         onShot?(MeetingTranscript.Shot(start: time, path: path, text: []))

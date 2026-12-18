@@ -240,7 +240,7 @@ public struct MeetingTranscript: Sendable, Equatable {
         return out
     }
 
-    /// `![Shared screen · 3:12](folder/3-12.png)`, then the text read in it, folded: Obsidian, GitHub and most previews show
+    /// `![Shared screen · 3:12](folder/3-12.avif)`, then the text read in it, folded: Obsidian, GitHub and most previews show
     /// "Text on the screen" to open, and search and an AI read it all.
     static func markdown(_ shot: Shot) -> String {
         let link = shot.path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? shot.path
