@@ -1,0 +1,53 @@
+# Changelog
+
+## 0.4.2 · December 18, 2026
+
+- **Versioned files.** Notes and history now state the version of their format, so tools that import them know what they read. Notes start with `format: 1`; the history file is now `{"version": 1, "entries": [...]}`. If you import the history, read `entries`. Histories saved before keep working.
+- The note window opens at the top of the text, marks a slide next to the person speaking, and has a clearer Slides icon.
+
+## 0.4.1 · December 18, 2026
+
+- **Note metadata.** Each note begins with its start and end time, with time zone, its duration, and whether it is still recording.
+- Slides are saved as AVIF: about a sixth of the size, just as sharp.
+- A steadier slide viewer. Open any slide from the strip and page through them all.
+
+## 0.4.0 · December 18, 2026
+
+- **Slides.** In a call, whatever is shared on screen is kept beside the note, with its text, so you can search it and an AI can read it.
+- **A new note window.** A strip of every slide, in sync with the transcript. Pause and resume the same note.
+- Undertone can start a note by itself when a call begins.
+- Settings on one page.
+
+## 0.3.0 · December 16, 2026
+
+- **Undertone speaks your language.** The app is now in English, Italian, Spanish, French and German.
+- Tell Undertone which language you speak for better recognition, or leave it on Automatic.
+- Smart Cleanup is off by default in dictation and offered for notes.
+
+## 0.2.4 · December 15, 2026
+
+- In notes, the other side of the call coming through your speakers is no longer shown as you.
+
+## 0.2.3 · December 15, 2026
+
+- Fixed recording when the system's default input is a virtual device, such as Microsoft Teams Audio.
+
+## 0.2.2 · December 15, 2026
+
+- If your microphone won't start, Undertone tries again and falls back to the default one.
+
+## 0.2.1 · December 15, 2026
+
+- Fixed a crash when pressing fn on macOS 15.
+- The menu shows the version and tells you when an update is available.
+- Smart Cleanup keeps lists on separate lines.
+
+## 0.2.0 · December 15, 2026
+
+- **Smart Cleanup.** Undertone removes filler words and repeats. With Apple Intelligence, it also applies your corrections and formats lists, all on your Mac.
+
+## 0.1.0 · December 15, 2026
+
+- **First release.** Hold fn to dictate into any app, entirely on your Mac.
+- **Notetaker.** Notes of your calls, with you and the others told apart.
+- Undertone notices when a call starts and offers to take notes.

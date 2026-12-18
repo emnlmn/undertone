@@ -91,6 +91,9 @@ jobs:
       - name: Release notes
         run: |
           {
+            # The version's section of CHANGELOG.md, without its heading: "## 0.4.2 · December 18, 2026".
+            awk -v v="${TAG#v}" '/^## / { on = ($2 == v); next } on' CHANGELOG.md
+            echo
             if [[ "$HAS_SIGNING" == true && "$HAS_NOTARY" == true ]]; then
               echo "Open \`Undertone.dmg\` and drag Undertone into Applications. Apple silicon, macOS 14 or later."
             else
