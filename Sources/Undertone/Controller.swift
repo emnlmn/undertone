@@ -445,7 +445,7 @@ final class Controller {
                let pictures = try? FileManager.default.contentsOfDirectory(atPath: Notes.folder.appendingPathComponent(folder).path) {
                 // `--preview notewindow many`: forty pictures, the same few again under paths of their own.
                 let names = pictures.sorted().filter { name in [".png", ".avif", ".jpg"].contains { name.hasSuffix($0) } }
-                let count = CommandLine.arguments.contains("many") ? 40 : names.count
+                let count = CommandLine.arguments.contains("fresh") ? 0 : CommandLine.arguments.contains("many") ? 40 : names.count
                 for i in 0..<count where !names.isEmpty {
                     let name = names[i % names.count]
                     let parts = name.dropLast(4).split(separator: "-").compactMap { Double($0) }
@@ -462,7 +462,7 @@ final class Controller {
                         "Twenty-five, all European ones.", "Let's scroll down to the notes.",
                         "Here the transcript is kept as Markdown, beside the pictures.", "That's neat. And nothing leaves the Mac?",
                         "Nothing, it all runs on the Neural Engine.", "Ok. Let's move on to the next point."]
-            let turns = CommandLine.arguments.contains("many") ? 40 : said.count
+            let turns = CommandLine.arguments.contains("fresh") ? 0 : CommandLine.arguments.contains("many") ? 40 : said.count
             for i in 0..<turns {
                 note.transcript.final(i % 2 == 0 ? .them : .me, segment: i, start: Double(i) * 55 + 10, text: said[i % said.count])
             }

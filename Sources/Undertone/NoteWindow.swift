@@ -127,7 +127,7 @@ private struct NoteView: View {
                 // One button, two states, as a card's switch: off an empty frame and the word in grey; on the frame full and
                 // the word in `on` green (the One Green Rule: the mark and the word, never a fill).
                 Button { actions.slides(!slides) } label: {
-                    Label("Slides", systemImage: slides ? "rectangle.inset.filled" : "rectangle")
+                    Label("Slides", systemImage: slides ? "rectangle.fill.on.rectangle.fill" : "rectangle.on.rectangle")
                         .labelStyle(.titleAndIcon)
                         .foregroundStyle(slides ? AnyShapeStyle(Self.on) : AnyShapeStyle(.secondary))
                         .contentTransition(.symbolEffect(.replace))
@@ -202,8 +202,9 @@ private struct NoteView: View {
                 Color.clear.frame(height: 1).id(Self.end)
             }
             .scrollPosition(id: $top)
-            .defaultScrollAnchor(model.recording ? .bottom : .top)
             .coordinateSpace(.named(Self.scroll))
+            // Opened while it records: at the end once, the text still from the top while it is short.
+            .task { if model.recording { proxy.scrollTo(Self.end, anchor: .bottom) } }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { viewport = $0 }
             .safeAreaInset(edge: .top, spacing: 0) {
                 if !model.transcript.shots.isEmpty {
@@ -255,7 +256,16 @@ private struct NoteView: View {
         return shots.last { $0.start <= beat.start }?.path
     }
 
-    private var beats: [MeetingTranscript.Beat] { model.transcript.beats }
+    /// The stretches as shown: pictures shown after the last sentence join the last stretch's mark, rather than hang on an
+    /// empty row of their own; the next sentence takes them.
+    private var beats: [MeetingTranscript.Beat] {
+        var beats = model.transcript.beats
+        if beats.count >= 2, let last = beats.last, last.lines.isEmpty {
+            beats.removeLast()
+            beats[beats.count - 1].shots += last.shots
+        }
+        return beats
+    }
 
     /// The content moved or grew. Grown while at the end, it goes to the new end; moved with its size unchanged, the reader
     /// scrolled, and whether it now ends at the bottom of the window says whether to follow.
@@ -314,16 +324,20 @@ private struct BeatView: View {
                 }
             }
             paragraph
-                .overlay(alignment: .topLeading) {
-                    if !beat.shots.isEmpty {
-                        // In the margin, its right edge 8 points from the text.
-                        ShotMark(shots: beat.shots, lit: beat.shots.contains { $0.path == current })
-                            .frame(width: 28, alignment: .trailing)
-                            .offset(x: -36)
-                    }
-                }
+                .overlay(alignment: .topLeading) { if !beat.opens { mark } }
         }
+        // At a turn's start the mark stands at the row of who speaks; within a turn, at the stretch's first line.
+        .overlay(alignment: .topLeading) { if beat.opens { mark } }
         .accessibilityElement(children: .contain)
+    }
+
+    /// In the margin, its right edge 8 points from the text.
+    @ViewBuilder private var mark: some View {
+        if !beat.shots.isEmpty {
+            ShotMark(shots: beat.shots, lit: beat.shots.contains { $0.path == current })
+                .frame(width: 28, alignment: .trailing)
+                .offset(x: -36)
+        }
     }
 
     @ViewBuilder private var paragraph: some View {
