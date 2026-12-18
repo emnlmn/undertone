@@ -151,6 +151,38 @@ import Testing
         #expect(t.markdown(title: "Standup") == "# Standup\n\n**You** · 0:05\nIs it live?\n\n**Them** · 1:05\nYes.\n")
     }
 
+    @Test func headerWhileRecording() {
+        let rome = TimeZone(identifier: "Europe/Rome")!
+        let header = MeetingTranscript.Header(started: Date(timeIntervalSince1970: 1_766_046_424), ended: nil, timeZone: rome)
+        #expect(header.yaml == "---\nstatus: recording\nstarted: 2025-12-18T09:27:04+01:00\n---\n")
+    }
+
+    @Test func headerOnceEnded() {
+        let started = Date(timeIntervalSince1970: 1_766_046_424)
+        let header = MeetingTranscript.Header(
+            started: started, ended: started.addingTimeInterval(2847.4), timeZone: TimeZone(identifier: "America/New_York")!
+        )
+        #expect(header.yaml == """
+        ---
+        status: ended
+        started: 2025-12-18T03:27:04-05:00
+        ended: 2025-12-18T04:14:31-05:00
+        duration: 2847
+        ---
+
+        """)
+    }
+
+    @Test func markdownStartsWithHeader() {
+        var t = MeetingTranscript()
+        t.final(.me, segment: 0, start: 5, text: "Hi.")
+        let header = MeetingTranscript.Header(
+            started: Date(timeIntervalSince1970: 0), ended: nil, timeZone: TimeZone(identifier: "UTC")!
+        )
+        #expect(t.markdown(title: "Standup", header: header)
+            == "---\nstatus: recording\nstarted: 1970-01-01T00:00:00Z\n---\n\n# Standup\n\n**You** · 0:05\nHi.\n")
+    }
+
     @Test func clock() {
         #expect(MeetingTranscript.clock(5) == "0:05")
         #expect(MeetingTranscript.clock(3725) == "1:02:05")

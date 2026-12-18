@@ -188,10 +188,40 @@ public struct MeetingTranscript: Sendable, Equatable {
         return turns
     }
 
-    /// The note as Markdown: a title, then each turn with its speaker and time, and the pictures of the shared screen where
-    /// they were taken. Only final lines.
-    public func markdown(title: String) -> String {
-        var out = "# \(title)\n"
+    /// What a program reading the note needs without guessing: when it began and ended, in the zone it was taken in, and
+    /// whether it is still being written. Written as YAML front matter, before the title.
+    public struct Header: Sendable, Equatable {
+        public var started: Date
+        /// Nil while the note is being taken, and in a note whose app stopped before it ended.
+        public var ended: Date?
+        public var timeZone: TimeZone
+
+        public init(started: Date, ended: Date?, timeZone: TimeZone = .current) {
+            self.started = started
+            self.ended = ended
+            self.timeZone = timeZone
+        }
+
+        /// `status: recording` or `status: ended`, the times in ISO 8601 with their offset, the duration in whole seconds.
+        public var yaml: String {
+            let f = ISO8601DateFormatter()
+            f.timeZone = timeZone
+            f.formatOptions = [.withInternetDateTime]
+            var out = "---\n"
+            out += "status: \(ended == nil ? "recording" : "ended")\n"
+            out += "started: \(f.string(from: started))\n"
+            if let ended {
+                out += "ended: \(f.string(from: ended))\n"
+                out += "duration: \(max(0, Int(ended.timeIntervalSince(started).rounded())))\n"
+            }
+            return out + "---\n"
+        }
+    }
+
+    /// The note as Markdown: the header when given, a title, then each turn with its speaker and time, and the pictures of
+    /// the shared screen where they were taken. Only final lines.
+    public func markdown(title: String, header: Header? = nil) -> String {
+        var out = (header.map { $0.yaml + "\n" } ?? "") + "# \(title)\n"
         var final = self
         final.lines = lines.filter(\.final)
         var pending = shots[...]

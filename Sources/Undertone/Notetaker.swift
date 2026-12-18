@@ -36,7 +36,9 @@ final class NoteModel {
         title = String(localized: "Note · ") + Self.titleDate.string(from: started)
     }
 
-    var markdown: String { transcript.markdown(title: title) }
+    var markdown: String {
+        transcript.markdown(title: title, header: MeetingTranscript.Header(started: started, ended: ended))
+    }
 
     /// "14 December, 17:42": in the interface's language, not half in the system's.
     private static let titleDate: DateFormatter = {
