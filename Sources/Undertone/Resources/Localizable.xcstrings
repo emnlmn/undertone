@@ -2417,40 +2417,6 @@
         }
       }
     },
-    "Live Words": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Live Words"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Parole in diretta"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Palabras en vivo"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mots en direct"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wörter live"
-          }
-        }
-      }
-    },
     "Loading the speech model…": {
       "localizations": {
         "en": {
@@ -4525,6 +4491,40 @@
         }
       }
     },
+    "Shows what you say above the cursor while you dictate": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows what you say above the cursor while you dictate"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra ciò che dici sopra il cursore durante la dettatura"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muestra lo que dices sobre el cursor mientras dictas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Affiche ce que vous dites au-dessus du curseur pendant la dictée"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeigt beim Diktieren über dem Cursor, was du sagst"
+          }
+        }
+      }
+    },
     "Skip": {
       "localizations": {
         "en": {
@@ -5201,6 +5201,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Drücken Sie fn zweimal und noch einmal, wenn Sie fertig sind."
+          }
+        }
+      }
+    },
+    "Text Preview": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text Preview"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anteprima del testo"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vista previa del texto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aperçu du texte"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Textvorschau"
           }
         }
       }
@@ -6629,40 +6663,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Auf dem neuesten Stand (%@)!"
-          }
-        }
-      }
-    },
-    "Your words above the cursor while you speak": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your words above the cursor while you speak"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le tue parole sopra il cursore mentre parli"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tus palabras sobre el cursor mientras hablas"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vos mots au-dessus du curseur pendant que vous parlez"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deine Wörter über dem Cursor, während du sprichst"
           }
         }
       }

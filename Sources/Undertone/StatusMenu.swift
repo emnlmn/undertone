@@ -167,9 +167,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
 
         list.addItem(.sectionHeader(title: String(localized: "Dictation")))
-        let liveWords = toggle(String(localized: "Live Words"), CaretLine.enabled) { CaretLine.enabled.toggle() }
-        liveWords.view?.toolTip = String(localized: "Your words above the cursor while you speak")
-        list.addItem(liveWords)
+        let preview = toggle(String(localized: "Text Preview"), CaretLine.enabled) { CaretLine.enabled.toggle() }
+        preview.view?.toolTip = String(localized: "Shows what you say above the cursor while you dictate")
+        list.addItem(preview)
         if Smart.isAvailable {
             list.addItem(toggle(String(localized: "Smart Cleanup"), Smart.inDictation) { Smart.toggle(Smart.dictationKey) })
         }
