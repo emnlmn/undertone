@@ -7,7 +7,7 @@ os.makedirs(OUT, exist_ok=True)
 S = 2                      # drawn at 2x, scaled down at the end
 W, H = 824, 380
 FPS = 20
-TOTAL = 13.0
+TOTAL = 16.0
 
 GROUND = (228, 226, 221)
 PAPER = (5, 5, 5)
@@ -17,6 +17,7 @@ RECORD = (255, 69, 59)
 ORANGE = (255, 159, 10)
 INK = (40, 40, 38)
 MUTED = (112, 110, 104)
+ON = (61, 219, 140)        # the design's `on`: a switch that is on
 
 SF = "/System/Library/Fonts/SFNS.ttf"
 _fonts = {}
@@ -96,26 +97,56 @@ OFFER = 2.0           # CallWatch has looked (once a second): the card drops
 POINT_FROM, POINT_TO = 2.9, 4.0
 CLICK = 4.3
 NOTE = 4.55           # the note starts
-TURNS = (5.4, 6.6, 7.8)
-CALL_END = 9.2        # the microphone goes off
-SAVED = 9.7
-FADE = 12.4
+SHARES = (7.0, 9.4)   # Sara shares a page, then the next
+SHOTS = (7.5, 9.9)    # each is kept: it flies into the note's strip
+FLY = 0.7
+CALL_END = 12.0       # the microphone goes off
+SAVED = 12.5
+FADE = 15.4
 
 STEPS = [
     (0.0, "A call starts", "Zoom, Teams, Meet, FaceTime… turns your microphone on."),
     (OFFER, "The island offers to take notes", "Nothing starts by itself. Ignore it and it goes away."),
     (NOTE, "You and Them, as they speak", "Your microphone, and the others through your speakers."),
-    (CALL_END, "The call ends, so does the note", "A Markdown file on your Mac. No bot joined the call."),
+    (SHARES[0], "Slides, as they are shared", "Each page shared in the call is kept in the note, with its text."),
+    (CALL_END, "The call ends, so does the note", "A Markdown file on your Mac, the slides beside it. No bot joined."),
 ]
 
 CALL_WIN = (40, 104, 372, 296)
-NOTE_WIN = (440, 104, 784, 296)
+NOTE_WIN = (440, 96, 784, 300)
 CARD_W, CARD_H = 340, 124
-TURN_TEXT = [
-    ("You", "Can we ship the beta on Friday?"),
-    ("Them", "Yes, if the release notes are done."),
-    ("You", "I'll write them tomorrow morning."),
+# (when, who or None for a stretch of the same turn, what, the slide shown just before it)
+LINES = [
+    (5.4, "You", "Can we ship the beta on Friday?", None),
+    (6.3, "Them", "Let me share the plan.", None),
+    (8.3, None, "Tests are green, the build is signed.", 0),
+    (10.6, None, "Only the release notes are left.", 1),
+    (11.2, "You", "I'll write them tomorrow.", None),
 ]
+SLIDES = [
+    ("Beta · Friday", ["Tests green", "Build signed", "Release notes"], 2),
+    ("Release notes", ["What's new", "Fixed", "Known issues"], 0),
+]
+
+def slide(d, box, k, alpha=255):
+    """A shared page: white, a title, three lines with their bullets, the last one still open."""
+    x0, y0, x1, y1 = box
+    w, h = x1 - x0, y1 - y0
+    d.rectangle(P(*box), fill=(255, 255, 255, alpha))
+    title, items, open_item = SLIDES[k]
+    f = font(max(5, h * 0.11), "Bold")
+    text(d, (x0 + w * 0.08, y0 + h * 0.2), title, f, (20, 20, 20, alpha), "lm")
+    for n, item in enumerate(items):
+        y = y0 + h * (0.42 + n * 0.17)
+        r = max(1, h * 0.025)
+        color = (255, 159, 10, alpha) if n == open_item else (48, 160, 90, alpha)
+        d.ellipse(P(x0 + w * 0.09 - r, y - r, x0 + w * 0.09 + r, y + r), fill=color)
+        text(d, (x0 + w * 0.14, y), item, font(max(4, h * 0.075)), (70, 70, 70, alpha), "lm")
+
+def mark(d, x, y, color):
+    """The slide mark in the note's margin: two frames, one over the other."""
+    d.rounded_rectangle(P(x + 2.5, y - 4.5, x + 11, y + 1.5), radius=1.2 * S, outline=color, width=int(1.1 * S))
+    d.rounded_rectangle(P(x, y - 2, x + 8.5, y + 4), radius=1.2 * S, fill=PAPER + (255,), outline=color, width=int(1.1 * S))
 
 def frame(t):
     img = Image.new("RGBA", (W * S, H * S), GROUND + (255,))
@@ -137,6 +168,7 @@ def frame(t):
     for i, c in enumerate(((255, 95, 87), (254, 188, 46), (40, 200, 64))):
         d.ellipse(P(x0 + 14 + i * 16, y0 + 12, x0 + 24 + i * 16, y0 + 22), fill=c)
     text(d, ((x0 + x1) / 2, y0 + 17), "Weekly sync", font(12, "Semibold"), MUTED, "mm")
+    stage = (x0 + 12, y0 + 34, x1 - 12, y1 - 46)
     tiles = [(x0 + 12, y0 + 34, (x0 + x1) / 2 - 4, y1 - 46), ((x0 + x1) / 2 + 4, y0 + 34, x1 - 12, y1 - 46)]
     names = ["You", "Sara"]
     for k, tile in enumerate(tiles):
@@ -152,6 +184,37 @@ def frame(t):
         d.ellipse(P(cx - 18, cy - 18, cx + 18, cy + 18), fill=face)
         text(d, (cx, cy), names[k][0], font(16, "Semibold"), mix(WHITE, MUTED, ended), "mm")
         text(d, (tile[0] + 8, tile[3] - 8), names[k], font(10.5, "Medium"), mix((230, 230, 230), MUTED, ended), "ld")
+    # Sara shares her screen: a page over the tiles, the next page after.
+    shared = [k for k, at in enumerate(SHARES) if t >= at]
+    if shared and t < CALL_END + 0.4:
+        a = ease(ramp(t, SHARES[0], SHARES[0] + 0.35)) * (1 - ended)
+        layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+        ld = ImageDraw.Draw(layer)
+        ld.rounded_rectangle(P(*stage), radius=8 * S, fill=(58, 60, 66, 255))
+        sx0, sy0, sx1, sy1 = stage
+        page = (sx0 + 30, sy0 + 8, sx1 - 30, sy1 - 8)
+        slide(ld, page, shared[-1])
+        # the next page comes in over the last
+        if len(shared) > 1:
+            b = ease(ramp(t, SHARES[1], SHARES[1] + 0.3))
+            if b < 1:
+                top = Image.new("RGBA", img.size, (0, 0, 0, 0))
+                slide(ImageDraw.Draw(top), page, 0)
+                top.putalpha(Image.eval(top.getchannel("A"), lambda v: int(v * (1 - b))))
+                layer.alpha_composite(top)
+        # the camera flash of a picture kept
+        for at in SHOTS:
+            if at <= t < at + 0.25:
+                f = 1 - ramp(t, at, at + 0.25)
+                ld.rectangle(P(*page), fill=(255, 255, 255, int(150 * f)))
+        ld.rounded_rectangle(P(sx1 - 50, sy1 - 30, sx1 - 6, sy1 - 6), radius=4 * S, fill=(90, 92, 98, 255))
+        text(ld, (sx1 - 28, sy1 - 18), "S", font(10, "Semibold"), WHITE, "mm")
+        layer.putalpha(Image.eval(layer.getchannel("A"), lambda v: int(v * a)))
+        img.alpha_composite(layer)
+        d = ImageDraw.Draw(img)
+        global PAGE
+        PAGE = page
+
     # the bar: the microphone, and the call's state
     by = y1 - 22
     if t < MIC_ON:
@@ -185,19 +248,70 @@ def frame(t):
         else:
             check(ld, nx0 + 20, ny0 + 21, WHITE)
             text(ld, (nx0 + 32, ny0 + 21), "Weekly sync · saved", font(12, "Medium"), (255, 255, 255, 150), "lm")
-        ty = ny0 + 46
-        for i, (who, said) in enumerate(TURN_TEXT):
-            a = ease(ramp(t, TURNS[i], TURNS[i] + 0.35))
+        # Slides, on, in the toolbar while it records.
+        if rec:
+            sw = nx1 - 16
+            ld.rounded_rectangle(P(sw - 22, ny0 + 15, sw, ny0 + 27), radius=6 * S, fill=ON + (255,))
+            ld.ellipse(P(sw - 11, ny0 + 16, sw - 1, ny0 + 26), fill=WHITE + (255,))
+            text(ld, (sw - 28, ny0 + 21), "Slides", font(11.5, "Semibold"), ON + (255,), "rm")
+        # The strip of slides under the toolbar, once there is one; the last kept is lit.
+        kept = [k for k, at in enumerate(SHOTS) if t >= at + FLY * 0.8]
+        strip = ease(ramp(t, SHOTS[0] + FLY * 0.5, SHOTS[0] + FLY))
+        global SLOTS
+        SLOTS = [(nx0 + 16 + k * 60, ny0 + 38, nx0 + 16 + k * 60 + 52, ny0 + 38 + 32) for k in range(len(SHOTS))]
+        for k in kept:
+            lit = k == kept[-1]
+            box = SLOTS[k]
+            tile = Image.new("RGBA", img.size, (0, 0, 0, 0))
+            slide(ImageDraw.Draw(tile), box, k)
+            tile.putalpha(Image.eval(tile.getchannel("A"), lambda v: int(v * (1.0 if lit else 0.45))))
+            layer.alpha_composite(tile)
+            if lit:
+                ld.rectangle(P(box[0] - 1.5, box[1] - 1.5, box[2] + 1.5, box[3] + 1.5), outline=(255, 255, 255, 230), width=int(1.5 * S))
+        # The transcript, under the strip when there is one; a slide is a mark in the margin at its sentence. It follows
+        # what is said: the older lines go up out of the window as new ones come.
+        region = ny0 + 40 + 40 * strip
+        tl = Image.new("RGBA", img.size, (0, 0, 0, 0))
+        main, ld = ld, ImageDraw.Draw(tl)
+        ty = region + 6
+        for (at, who, said, shot) in LINES:
+            a = ease(ramp(t, at, at + 0.35))
             if a <= 0: continue
             al = int(255 * a)
             dy = (1 - a) * 6
-            text(ld, (nx0 + 16, ty + dy), who, font(11, "Semibold"), (255, 255, 255, int(al * 0.56)))
-            said_shown = said[: max(1, int(len(said) * clamp((t - TURNS[i]) / 0.7)))]
-            text(ld, (nx0 + 16, ty + 16 + dy), said_shown, font(13), (255, 255, 255, al))
-            ty += 44
+            if who:
+                text(ld, (nx0 + 30, ty + dy), who, font(11, "Semibold"), (255, 255, 255, int(al * 0.56)))
+                ty += 16
+            if shot is not None:
+                lit = shot == (kept[-1] if kept else None)
+                mark(ld, nx0 + 13, ty + 8 + dy, (255, 255, 255, int(al * (0.9 if lit else 0.4))))
+            said_shown = said[: max(1, int(len(said) * clamp((t - at) / 0.7)))]
+            text(ld, (nx0 + 30, ty + dy), said_shown, font(13), (255, 255, 255, al))
+            ty += (22 if who is None and shot is not None else 28) * a
+        ld = main
+        offset = max(0, ty - (ny1 - 12))
+        shifted = Image.new("RGBA", img.size, (0, 0, 0, 0))
+        shifted.paste(tl, (0, -int(offset * S)))
+        clip = Image.new("L", img.size, 0)
+        ImageDraw.Draw(clip).rectangle(P(nx0, region, nx1, ny1 - 6), fill=255)
+        shifted.putalpha(Image.composite(shifted.getchannel("A"), Image.new("L", img.size, 0), clip))
+        layer.alpha_composite(shifted)
         layer.putalpha(Image.eval(layer.getchannel("A"), lambda v: int(v * nt)))
         img.alpha_composite(layer)
         d = ImageDraw.Draw(img)
+
+    # Each page kept flies from the call into its place in the note's strip.
+    if "PAGE" in globals() and "SLOTS" in globals():
+        for k, at in enumerate(SHOTS):
+            if at <= t < at + FLY:
+                f = ease(ramp(t, at, at + FLY))
+                src, dst = PAGE, SLOTS[k]
+                box = tuple(src[i] + (dst[i] - src[i]) * f for i in range(4))
+                shadowed(img, box, 3, 0.6 * (1 - f))
+                layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+                slide(ImageDraw.Draw(layer), box, k)
+                img.alpha_composite(layer)
+                d = ImageDraw.Draw(img)
 
     # The island, and what hangs from it.
     cx = W / 2
@@ -235,6 +349,16 @@ def frame(t):
             ld.line(P(rx - 3, ry - 3, rx + 3, ry + 3), fill=WHITE, width=int(1.5 * S))
             ld.line(P(rx - 3, ry + 3, rx + 3, ry - 3), fill=WHITE, width=int(1.5 * S))
             text(ld, (l + 16, top + 46), "Take notes of it on this Mac?", font(13), (255, 255, 255, 153))
+            # Slides, on: a frame in viewfinder corners and the word, in `on` green with its glow
+            sy = top + CARD_H - 14 - 15
+            glow = Image.new("RGBA", img.size, (0, 0, 0, 0))
+            ImageDraw.Draw(glow).rectangle(P(l + 18, sy - 4, l + 28, sy + 4), fill=ON + (150,))
+            layer.alpha_composite(glow.filter(ImageFilter.GaussianBlur(4 * S)))
+            ld.rectangle(P(l + 18.5, sy - 3.5, l + 27.5, sy + 3.5), fill=ON + (255,))
+            for cx_, cy_, dx_, dy_ in ((l + 16, sy - 6, 1, 1), (l + 30, sy - 6, -1, 1), (l + 16, sy + 6, 1, -1), (l + 30, sy + 6, -1, -1)):
+                ld.line(P(cx_, cy_, cx_ + 3 * dx_, cy_), fill=ON + (255,), width=int(1.3 * S))
+                ld.line(P(cx_, cy_, cx_, cy_ + 3 * dy_), fill=ON + (255,), width=int(1.3 * S))
+            text(ld, (l + 37, sy), "Slides", font(12.5, "Medium"), ON + (255,), "lm")
             # the answer
             pressed = CLICK <= t < CLICK + 0.18
             label, key = "Take notes", "⌥M"
@@ -256,7 +380,7 @@ def frame(t):
     if t >= SAVED:
         a = ease(ramp(t, SAVED, SAVED + 0.35)) * (1 - ease(ramp(t, FADE - 0.4, FADE)))
         if a > 0:
-            s1, s2 = "Note saved · 412 words", "Open"
+            s1, s2 = "Note saved · 412 words · 2 slides", "Open"
             f1, f2 = font(13, "Medium"), font(13, "Semibold")
             w = 16 + width(s1, f1) + 12 + width(s2, f2) + 24 + 6
             l, top = cx - w / 2, 42 + (1 - a) * -10
@@ -293,8 +417,8 @@ def frame(t):
     text(d, (24, stage_h + 23), f"{current + 1}", font(13, "Bold"), mix(base, MUTED, ca), "lm")
     text(d, (44, stage_h + 23), title, font(15, "Semibold"), mix(base, INK, ca), "lm")
     text(d, (44, stage_h + 46), line, font(13), mix(base, MUTED, ca), "lm")
-    for i in range(4):
-        dx = W - 24 - (3 - i) * 16
+    for i in range(len(STEPS)):
+        dx = W - 24 - (len(STEPS) - 1 - i) * 16
         fill = INK if i == current else (180, 178, 172)
         d.ellipse(P(dx - 4, stage_h + 30, dx + 4, stage_h + 38), fill=fill)
 

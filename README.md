@@ -71,7 +71,7 @@ the text on them is searchable. Off by default.
 ### Automatic call detection
 
 <p align="center">
-  <img src=".github/assets/call.gif" width="824" alt="A call starts and the microphone comes on; the island shows a card, Call on Zoom, Take notes of it on this Mac?; one click and the note is recording, You and Them written as they speak; the call ends and the note is saved, 412 words">
+  <img src=".github/assets/call.gif" width="824" alt="A call starts and the microphone comes on; the island shows a card, Call on Zoom, Take notes of it on this Mac?; one click and the note is recording, You and Them written as they speak; Sara shares two slides, each one flies into the note's strip and is marked at its sentence; the call ends and the note is saved, 412 words and 2 slides">
 </p>
 
 - **Never miss a meeting.** When a call starts in Zoom, Teams, Meet, FaceTime, Slack and more, Undertone offers to take notes.
