@@ -59,6 +59,13 @@ actor Engine {
         )
     }
 
+    /// The voice detector's verdict on one window of a stream (`VadManager.chunkSize` samples): the probability of speech and the
+    /// state to hand to the next window. Nil before the detector is loaded.
+    func speech(_ window: [Float], state: VadStreamState) async -> (probability: Float, state: VadStreamState)? {
+        guard let vad, let result = try? await vad.processStreamingChunk(window, state: state) else { return nil }
+        return (result.probability, result.state)
+    }
+
     /// The text of an audio file, in any format AVFoundation reads.
     func transcribe(file: URL) async throws -> String {
         guard let manager else { throw Failure.notReady }

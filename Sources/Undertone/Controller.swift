@@ -27,6 +27,9 @@ final class Controller {
     private let engine = Engine()
     private let recorder = Recorder()
     private let overlay = Overlay()
+    /// The words of the open dictation at the caret, while they are spoken.
+    private let caretLine = CaretLine()
+    private lazy var liveText = LiveText(engine: engine)
     private var menu: StatusMenu?
     private var hotkey: Hotkey?
     private var noteShortcut: GlobalShortcut?
@@ -110,6 +113,9 @@ final class Controller {
         recorder.onLive = { [weak self] in
             DispatchQueue.main.async { self?.overlay.setLive() }
         }
+        let live = liveText
+        recorder.onChunk = { chunk in live.push(chunk) }
+        live.onText = { [weak self] settled, open in self?.caretLine.setText(settled: settled, open: open) }
 
         setup.retry = { [weak self] in self?.loadModel() }
         // The first time, the welcome asks for the two permissions, one at a time and with a reason; afterwards, the launch does.
@@ -634,11 +640,17 @@ final class Controller {
         overlay.show(.listening(handsFree: handsFree, note: false, since: now))
         Sounds.playStart()
         Smart.prepare()
+        if CaretLine.enabled {
+            liveText.start()
+            caretLine.begin()
+        }
         recorder.start(device: microphone?.id) { [weak self] error in
             guard let self, self.session?.at == now else { return }
             self.session = nil
             self.gesture.reset()
             self.overlay.hide()
+            self.liveText.stop()
+            self.caretLine.dismiss()
             self.overlay.banner(String(localized: "The microphone didn't start"), detail: error.localizedDescription, for: 8)
         }
         self.microphone = microphone?.name
@@ -653,6 +665,8 @@ final class Controller {
     private func drop() {
         if session != nil { Sounds.playCancel() }
         overlay.hide()
+        liveText.stop()
+        caretLine.dismiss()
         let session = self.session
         self.session = nil
         recorder.stop { [weak self] samples in
@@ -682,23 +696,27 @@ final class Controller {
 
     private func finish() {
         if session != nil { Sounds.playStop() }
+        // The words at the caret stay as they are while the whole recording is read; the reading as it went stops here.
+        liveText.stop()
         let session = self.session
         self.session = nil
         recorder.stop { [weak self] samples in
             guard let self else { return }
-            guard let session else { self.overlay.hide(); return }
+            guard let session else { self.overlay.hide(); self.caretLine.dismiss(); return }
             self.finished(samples, session)
         }
     }
 
     private func finished(_ samples: [Float], _ session: Session) {
         guard Insertion.isLongEnough(sampleCount: samples.count, sampleRate: Engine.sampleRate) else {
+            caretLine.dismiss()
             overlay.hide()
             overlay.dismissBanner()
             return
         }
         guard !Level.isSilent(samples) else {
             // A recording of nothing but silence: the microphone is off or the wrong one (a closed lid, a muted headset).
+            caretLine.dismiss()
             overlay.hide()
             overlay.banner(
                 String(localized: "Is your microphone muted?"), detail: String(localized: "Nothing came from \(microphone ?? String(localized: "the microphone"))."),
@@ -727,16 +745,19 @@ final class Controller {
             do {
                 await reloadVocabularyIfChanged()
                 guard let voiced = await engine.voiced(samples) else {
+                    caretLine.dismiss()
                     overlay.banner(String(localized: "Nothing heard."), for: 1.5)
                     return
                 }
                 let (transcript, took) = try await engine.transcribe(voiced)
                 let polished = await Smart.polish(Cleanup.clean(transcript), enabled: Smart.inDictation)
                 guard let text = Insertion.text(from: polished) else {
+                    caretLine.dismiss()
                     overlay.banner(String(localized: "Nothing heard."), for: 1.5)
                     return
                 }
                 let words = text.split(whereSeparator: \.isWhitespace).count
+                caretLine.land(text)
                 Inserter.insert(text)
                 setup.written = .init(words: words, seconds: took)
                 if self.session == nil, !notetaker.isRunning { overlay.showDone(words: words, seconds: took) }
@@ -745,6 +766,7 @@ final class Controller {
                     log.error("History not saved: \(error.localizedDescription, privacy: .public)")
                 }
             } catch {
+                caretLine.dismiss()
                 overlay.banner(
                     String(localized: "Couldn't write it down"), detail: error.localizedDescription, for: 8
                 )

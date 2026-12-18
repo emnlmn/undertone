@@ -2417,6 +2417,40 @@
         }
       }
     },
+    "Live Words": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live Words"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parole in diretta"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palabras en vivo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mots en direct"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wörter live"
+          }
+        }
+      }
+    },
     "Loading the speech model…": {
       "localizations": {
         "en": {
@@ -6595,6 +6629,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Auf dem neuesten Stand (%@)!"
+          }
+        }
+      }
+    },
+    "Your words above the cursor while you speak": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your words above the cursor while you speak"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le tue parole sopra il cursore mentre parli"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tus palabras sobre el cursor mientras hablas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vos mots au-dessus du curseur pendant que vous parlez"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Wörter über dem Cursor, während du sprichst"
           }
         }
       }
