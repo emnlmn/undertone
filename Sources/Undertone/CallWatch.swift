@@ -9,8 +9,9 @@ import UndertoneCore
 @available(macOS 14.2, *)
 @MainActor
 final class CallWatch {
-    /// A call app's microphone has come on (a browser's, and stayed on for `CallApps.browserHold`).
-    var onCall: ((CallApps.App) -> Void)?
+    /// A call app's microphone has come on (a browser's, and stayed on for `CallApps.browserHold`). `sure` when it is surely a
+    /// call: an app that only calls, or a browser window on one; not a browser's microphone that only stayed on.
+    var onCall: ((CallApps.App, _ sure: Bool) -> Void)?
     /// That app's microphone has gone off: the call has ended.
     var onEnd: ((CallApps.App) -> Void)?
 
@@ -19,6 +20,8 @@ final class CallWatch {
     private var on: [String: Date] = [:]
     /// The ones already offered in this call.
     private var offered: Set<String> = []
+    /// The call apps whose microphone is on now (a browser's even before it counts as a call).
+    private(set) var current: [CallApps.App] = []
 
     func start() {
         timer?.invalidate()
@@ -38,14 +41,16 @@ final class CallWatch {
         for id in Self.processesTakingInput() where id != own {
             if let app = CallApps.app(for: id) { apps[app.bundleID] = app }
         }
+        current = Array(apps.values)
         let now = Date()
         for (id, app) in apps {
             let since = on[id] ?? now
             on[id] = since
-            let held = !app.isBrowser || now.timeIntervalSince(since) >= CallApps.browserHold || Self.showsCall(app)
+            let shown = app.isBrowser && Self.showsCall(app)
+            let held = !app.isBrowser || now.timeIntervalSince(since) >= CallApps.browserHold || shown
             if held, !offered.contains(id) {
                 offered.insert(id)
-                onCall?(app)
+                onCall?(app, !app.isBrowser || shown)
             }
         }
         for id in on.keys where apps[id] == nil {

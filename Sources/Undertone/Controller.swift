@@ -90,7 +90,7 @@ final class Controller {
         notetaker.onLive = { [weak self] in self?.overlay.setLive() }
         if #available(macOS 14.2, *) {
             let watch = CallWatch()
-            watch.onCall = { [weak self] app in self?.offerNote(for: app) }
+            watch.onCall = { [weak self] app, sure in self?.callBegan(app, sure: sure) }
             watch.onEnd = { [weak self] app in self?.callEnded(app) }
             watch.start()
             callWatch = watch
@@ -158,10 +158,35 @@ final class Controller {
         }
     }
 
+    /// The call apps whose calls start a note by themselves, by bundle identifier.
+    var autoNotes: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: "callAppsAutoNotes") ?? []) }
+        set { UserDefaults.standard.set(Array(newValue).sorted(), forKey: "callAppsAutoNotes") }
+    }
+
     private var notOffered: Set<String> {
         get { Set(UserDefaults.standard.stringArray(forKey: "callAppsNotOffered") ?? []) }
         set { UserDefaults.standard.set(Array(newValue).sorted(), forKey: "callAppsNotOffered") }
     }
+
+    /// The call going on, when a note is started with ⌥M rather than from the offer: for the shared screen.
+    private var currentCall: CallApps.App? {
+        guard #available(macOS 14.2, *), let watch = callWatch as? CallWatch else { return nil }
+        return watch.current.first { !$0.isBrowser } ?? watch.current.first
+    }
+
+    /// Whether a call's shared screen is kept in its note. Turning it on asks for Screen Recording.
+    var capturesSharedScreens: Bool {
+        get { SharedScreen.isOn }
+        set {
+            SharedScreen.isOn = newValue
+            guard newValue else { return }
+            if !SharedScreen.permitted { SharedScreen.requestPermission() }
+        }
+    }
+
+    /// Whether there is a note to show: the open one, or the last one taken.
+    var hasNote: Bool { noteWindow.hasNote }
 
     /// The open note's window, in front.
     func showNote() {
@@ -170,41 +195,140 @@ final class Controller {
 
     // MARK: The Notetaker
 
-    private func startNote(from source: String, call: CallApps.App? = nil) {
+    /// `quietly`: started by itself, so no banner of its own: the line about the automatic start says it.
+    private func startNote(from source: String, call: CallApps.App? = nil, quietly: Bool = false) {
         guard canListen() else { return }
         log.info("Note started from \(source, privacy: .public)")
+        // The vocabulary as it is now, for the note too: it was read again only before a dictation.
+        Task { await reloadVocabularyIfChanged() }
         noteCall = call?.bundleID
         let microphone = Microphones.current()
-        let note = notetaker.start(microphone: microphone)
+        let note = notetaker.start(microphone: microphone, call: call ?? currentCall)
         note.call = call?.name
         overlay.show(.listening(handsFree: true, note: true, since: note.started))
         Sounds.playStart()
-        overlay.banner(String(localized: "Notetaker · \(microphone?.name ?? String(localized: "no microphone"))"), for: 2)
+        if !quietly {
+            overlay.banner(String(localized: "Notetaker · \(microphone?.name ?? String(localized: "no microphone"))"), for: 2)
+        }
+        // In front even when it started by itself, without taking the focus from the call: the note is seen being taken.
         showWindow(note)
     }
 
-    private func showWindow(_ note: NoteModel) {
-        noteWindow.show(note, actions: .init(
+    private func showWindow(_ note: NoteModel, front: Bool = true) {
+        noteWindow.show(note, front: front, actions: .init(
             stop: { [weak self] in self?.stopNote() },
+            resume: { [weak self] in self?.resumeNote(note) },
             copy: { Inserter.copy(note.markdown) },
-            reveal: { if let file = note.file { NSWorkspace.shared.activateFileViewerSelecting([file]) } }
+            reveal: { if let file = note.file { NSWorkspace.shared.activateFileViewerSelecting([file]) } },
+            slides: { [weak self] on in
+                // The same choice as the offer's switch: it stays for the next calls.
+                self?.capturesSharedScreens = on
+                self?.notetaker.capturesScreen(on)
+            }
         ))
     }
 
-    /// A call has begun in `app`: the pill opens into the offer to take notes, once. Nothing starts by itself.
-    private func offerNote(for app: CallApps.App) {
-        guard model == .ready, !notetaker.isRunning, session == nil,
-              offersNotesForCalls, !notOffered.contains(app.bundleID)
-        else { return }
-        let icon = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.bundleID)
-            .map { NSWorkspace.shared.icon(forFile: $0.path) }
-        overlay.offer(CallApps.offerTitle(app), line: CallApps.offerLine(app), icon: icon, take: { [weak self] in
-            guard let self, !self.notetaker.isRunning, self.session == nil else { return }
-            self.declines[app.bundleID] = 0
-            self.startNote(from: "the offer for \(app.name)", call: app)
-        }, decline: { [weak self] in
-            self?.declined(app)
-        })
+    /// A call has begun in `app`. In an app whose calls start a note by themselves, and surely a call, the note starts, with a
+    /// few seconds to stop it; otherwise the pill opens into the offer to take notes, once.
+    private func callBegan(_ app: CallApps.App, sure: Bool) {
+        guard model == .ready, !notetaker.isRunning, session == nil else { return }
+        // A browser seen on a Meet call is named for the call, Meet, from here on: in the offer, the question, the note.
+        let app = CallApps.App(name: CallApps.callName(app, sure: sure), bundleID: app.bundleID, isBrowser: app.isBrowser)
+        if sure, autoNotes.contains(app.bundleID) {
+            autoStart(app)
+        } else if offersNotesForCalls, !notOffered.contains(app.bundleID) {
+            offerNote(for: app, sure: sure)
+        }
+    }
+
+    private func offerNote(for app: CallApps.App, sure: Bool) {
+        overlay.offer(
+            // In the interface's language: the same words as CallApps.offerTitle and offerLine.
+            app.isBrowser && !sure ? String(localized: "Mic on in \(app.name)") : String(localized: "Call on \(app.name)"),
+            line: app.isBrowser && !sure ? String(localized: "In a call? Take notes on this Mac.") : String(localized: "Take notes of it on this Mac?"),
+            mark: app.name,
+            slides: capturesSharedScreens,
+            toggleSlides: { [weak self] in
+                guard let self else { return false }
+                self.capturesSharedScreens.toggle()
+                return self.capturesSharedScreens
+            },
+            take: { [weak self] in
+                guard let self, !self.notetaker.isRunning, self.session == nil else { return }
+                self.declines[app.bundleID] = 0
+                self.startNote(from: "the offer for \(app.name)", call: app)
+                if sure { self.askAuto(app) }
+            },
+            decline: { [weak self] in
+                self?.declined(app)
+            }
+        )
+    }
+
+    /// After notes are taken from an app's call: should the next calls start them by themselves? Yes turns it on, Never keeps
+    /// it off; either is the answer and it is not asked again. ✕, or the time running out, is "not now": asked again the next
+    /// time, three times at most. Settings › Start Notes Automatically changes it later.
+    private func askAuto(_ app: CallApps.App) {
+        let apps = app.isBrowser ? CallApps.browsers : [app.bundleID]
+        let key = apps.sorted().joined(separator: ",")
+        guard autoNotes.isDisjoint(with: apps), autoAsked.isDisjoint(with: apps), autoShown[key, default: 0] < 3 else { return }
+        autoShown[key, default: 0] += 1
+        overlay.banner(
+            String(localized: "Auto-start in \(app.name) calls?"),
+            action: (String(localized: "Yes"), { [weak self] in
+                guard let self else { return }
+                self.autoAsked.formUnion(apps)
+                self.autoNotes.formUnion(apps)
+                self.overlay.banner(String(localized: "Always on in \(app.name)"), for: 2, recording: true)
+            }),
+            secondary: (String(localized: "Never"), { [weak self] in self?.autoAsked.formUnion(apps) }),
+            for: 8, recording: true
+        )
+    }
+
+    /// The apps that answered whether their calls start notes by themselves, by bundle identifier: never asked again.
+    private var autoAsked: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: "callAppsAutoAsked") ?? []) }
+        set { UserDefaults.standard.set(Array(newValue).sorted(), forKey: "callAppsAutoAsked") }
+    }
+
+    /// How many times the question was shown and left unanswered, by the apps it was asked for.
+    private var autoShown: [String: Int] {
+        get { UserDefaults.standard.dictionary(forKey: "callAppsAutoShown") as? [String: Int] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: "callAppsAutoShown") }
+    }
+
+    /// How long a note started by itself can be stopped and forgotten.
+    static let autoGrace: TimeInterval = 5
+
+    /// The note starts by itself; the line under the island says so and offers Stop while its time burns down.
+    private func autoStart(_ app: CallApps.App) {
+        startNote(from: "a \(app.name) call, by itself", call: app, quietly: true)
+        guard notetaker.isRunning else { return }
+        overlay.banner(
+            String(localized: "\(app.name) notes started automatically"),
+            action: (String(localized: "Stop"), { [weak self] in self?.discardNote(app) }),
+            for: Self.autoGrace, recording: true
+        )
+        NSAccessibility.post(
+            element: NSApp as Any, notification: .announcementRequested,
+            userInfo: [.announcement: String(localized: "\(app.name) notes started automatically. Stop within 5 seconds to keep nothing."),
+                       .priority: NSAccessibilityPriorityLevel.high.rawValue]
+        )
+    }
+
+    /// Stop on a note started by itself: nothing of it is kept. The automatic start stays; Settings turns it off.
+    private func discardNote(_ app: CallApps.App) {
+        guard notetaker.isRunning else { return }
+        log.info("Note started by itself in \(app.name, privacy: .public) discarded")
+        Sounds.playStop()
+        noteCall = nil
+        noteWindow.close()
+        overlay.hide()
+        Task {
+            await notetaker.discard()
+            overlay.banner(String(localized: "Nothing kept"), for: 2)
+        }
     }
 
     /// The second ✕ in a row for an app: ask once whether to stop offering for it.
@@ -229,6 +353,17 @@ final class Controller {
     }
 
     /// Reads the last sentences, writes the note and says where it is.
+    /// Takes up again the note just stopped, from its window: recording on in the same note, nothing asked.
+    private func resumeNote(_ note: NoteModel) {
+        guard !notetaker.isRunning, session == nil, canListen() else { return }
+        let microphone = Microphones.current()
+        guard notetaker.resume(note, microphone: microphone) else { return }
+        log.info("Note resumed")
+        noteCall = currentCall?.bundleID
+        overlay.show(.listening(handsFree: true, note: true, since: note.started))
+        Sounds.playStart()
+    }
+
     private func stopNote(callEnded: Bool = false) {
         guard notetaker.isRunning else { return }
         Sounds.playStop()
@@ -286,8 +421,66 @@ final class Controller {
         case "failed":
             overlay.banner(String(localized: "Couldn't write it down"), detail: String(localized: "The speech model stopped answering."), for: 20)
         case "offer":
-            let icon = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.Chrome").map { NSWorkspace.shared.icon(forFile: $0.path) }
-            overlay.offer(String(localized: "Mic on in Chrome"), line: String(localized: "In a call? Take notes on this Mac."), icon: icon, for: 600, take: {}, decline: {})
+            overlay.offer(String(localized: "Mic on in Chrome"), line: String(localized: "In a call? Take notes on this Mac."), mark: "Chrome", for: 600, take: {}, decline: {})
+        case "offer-zoom", "offer-zoom-off", "offer-meet", "offer-teams":
+            let name = state == "offer-meet" ? "Meet" : state == "offer-teams" ? "Teams" : "Zoom"
+            var on = state != "offer-zoom-off"
+            overlay.offer(String(localized: "Call on \(name)"), line: String(localized: "Take notes of it on this Mac?"), mark: name, for: 600,
+                          slides: on, toggleSlides: { on.toggle(); return on }, take: {}, decline: {})
+        case "always":
+            overlay.show(.listening(handsFree: true, note: true, since: Date().addingTimeInterval(-4)))
+            overlay.banner(String(localized: "Auto-start in Zoom calls?"),
+                           action: (String(localized: "Yes"), {}), secondary: (String(localized: "Never"), {}), for: 600, recording: true)
+        case "auto":
+            overlay.show(.listening(handsFree: true, note: true, since: Date().addingTimeInterval(-2)))
+            overlay.banner(String(localized: "Zoom notes started automatically"), action: (String(localized: "Stop"), {}), for: 12, recording: true)
+        case "notewindow":
+            // The newest note folder with pictures, read again as a call still recording, to look at the window's layout.
+            let note = NoteModel(started: Date().addingTimeInterval(-530))
+            note.call = "Meet"
+            note.slides = true
+            note.macSound = .heard
+            let folders = (try? FileManager.default.contentsOfDirectory(atPath: Notes.folder.path)) ?? []
+            if let folder = folders.filter({ !$0.hasSuffix(".md") }).sorted().last,
+               let pictures = try? FileManager.default.contentsOfDirectory(atPath: Notes.folder.appendingPathComponent(folder).path) {
+                // `--preview notewindow many`: forty pictures, the same few again under paths of their own.
+                let names = pictures.sorted().filter { $0.hasSuffix(".png") }
+                let count = CommandLine.arguments.contains("many") ? 40 : names.count
+                for i in 0..<count where !names.isEmpty {
+                    let name = names[i % names.count]
+                    let parts = name.dropLast(4).split(separator: "-").compactMap { Double($0) }
+                    guard parts.count == 2 else { continue }
+                    let start = count == names.count ? parts[0] * 60 + parts[1] : Double(i) * 50 + 5
+                    let path = folder + "/" + String(repeating: "./", count: i / names.count) + name
+                    note.transcript.add(.init(start: start, path: path,
+                                              text: ["Undertone", "Speak instead of typing. Keep every meeting in writing.",
+                                                     "All of it on your Mac, none of it in the cloud.", "Dictation, in every app"]))
+                }
+            }
+            let said = ["Ok, I'm sharing the page now, can you see it?", "Yes, I see the README.",
+                        "So the first part is about dictation, hold fn and speak.", "And the languages, how many are there?",
+                        "Twenty-five, all European ones.", "Let's scroll down to the notes.",
+                        "Here the transcript is kept as Markdown, beside the pictures.", "That's neat. And nothing leaves the Mac?",
+                        "Nothing, it all runs on the Neural Engine.", "Ok. Let's move on to the next point."]
+            let turns = CommandLine.arguments.contains("many") ? 40 : said.count
+            for i in 0..<turns {
+                note.transcript.final(i % 2 == 0 ? .them : .me, segment: i, start: Double(i) * 55 + 10, text: said[i % said.count])
+            }
+            if CommandLine.arguments.contains("ended") {
+                note.ended = Date()
+                note.canResume = true
+                note.slides = nil
+            }
+            showWindow(note)
+            var next = turns
+            Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
+                MainActor.assumeIsolated {
+                    guard note.recording else { return }
+                    note.transcript.final(next % 2 == 0 ? .them : .me, segment: next, start: Double(next) * 55 + 10,
+                                          text: "Sentence number \(next), said while the window is open.")
+                    next += 1
+                }
+            }
         default: overlay.show(.idle)
         }
     }

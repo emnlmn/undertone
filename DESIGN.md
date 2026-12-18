@@ -9,6 +9,7 @@ colors:
   light: "#EDEBE3"        # (0.93, 0.92, 0.89): the answer's fill in a card, warm off-white
   tile: "#F0EEEB"         # (0.94, 0.935, 0.92): the app icon's ground
   record: "#FF453B"       # (1, 0.27, 0.23): only for a note that is recording
+  on: "#3DDB8C"           # (0.24, 0.86, 0.55): only for a switch that is on (the offer's Slides)
   lit: "#FFFFFF21"        # white at 0.13: the light under the pointer
   ring: "#FFFFFF38"       # white at 0.22: an empty ring or track
 typography:
@@ -53,6 +54,9 @@ them, the way the Mac's own notch does.
 
 **The One Red Rule.** `record` means a note is recording, and nothing else. Errors, warnings and stop buttons are white.
 
+**The One Green Rule.** `on` means a switch in a card is on, and nothing else: its mark and word turn green, the mark with a
+faint glow of its own colour, in the same move as the mark's own change. Never a fill, never success or "ready".
+
 ## Colors
 
 - `paper` carries everything. Text on it is `ink`; what matters less is `dim` or `quiet`, never a grey hue.
@@ -89,6 +93,16 @@ inside a window has a shadow.
 
 - **Island:** the mark made large. At rest a short dark bar; listening, the voice as bars; done, ✓ and the count.
 - **Card:** a title with a mark, a sentence, a ✕ in a ring that is the card's time running out, one answer on the right.
+- **Time running out:** one sign only, the ring around ✕: 28 on a card, 22 at the end of a line with an action. Never a
+  draining fill, a bar or a countdown in words.
+- **Switch in a card:** a mark and a word, no box: dim when off, `on` green when on, the `lit` light under the pointer
+  (Slides: a slide in viewfinder corners that close on it).
+- **Note window (native, system light or dark):** 460 × 560 the first time, on the right of the screen beside the call; the
+  transcript in one column, 680 wide at most. A shared screen is only a mark in the left margin, at the sentence it was
+  shown before (a turn is cut there into stretches 6 apart, so it reads on); pictures shown between the same two sentences
+  are one mark with their count. A click opens them large, one at a time with arrows, with their text to select and copy. Above, a filmstrip of every picture under the toolbar: the one of the part being read lit, the others at half;
+  a click on a frame scrolls the transcript to it, and scrolling moves the light. The transcript follows what is said only
+  while it is at the end; scrolled back, a floating "New text" button takes it there.
 - **Hint:** a capsule of paper with one line: the action and its key.
 - **Mark:** a capsule with three bars cut out (five while recording); template in the menu bar, black on `tile` as the
   icon.

@@ -24,7 +24,7 @@ public enum Vocabulary {
     public static let template = """
         # Undertone vocabulary: one name or word a line, the way it should be written.
         # Undertone favours these while it writes. Lines starting with # are ignored.
-        # Changes apply to the next dictation.
+        # Changes apply to the next dictation or note.
 
         """
 }

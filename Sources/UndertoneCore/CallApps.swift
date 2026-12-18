@@ -9,6 +9,12 @@ public enum CallApps {
         /// The app's own identifier, for its icon: the browser's for a helper, Safari's for WebKit's GPU process.
         public var bundleID: String
         public var isBrowser: Bool
+
+        public init(name: String, bundleID: String, isBrowser: Bool) {
+            self.name = name
+            self.bundleID = bundleID
+            self.isBrowser = isBrowser
+        }
     }
 
     static let known: [(prefix: String, name: String, browser: Bool)] = [
@@ -33,6 +39,11 @@ public enum CallApps {
         ("com.brave.Browser", "Brave", true),
     ]
 
+    /// The browsers a call is seen in, Meet's, by bundle identifier: notes started by themselves in Meet are so in each.
+    public static var browsers: Set<String> {
+        Set(known.filter { $0.browser && $0.prefix != "com.apple.WebKit.GPU" }.map(\.prefix))
+    }
+
     /// How long a browser's microphone stays on before it is taken for a call.
     public static let browserHold: TimeInterval = 8
 
@@ -53,13 +64,18 @@ public enum CallApps {
         title.hasPrefix("Meet – ") || title.hasPrefix("Meet - ")
     }
 
-    /// What the offer says: a call for an app that only calls; for a browser, only what is known.
-    public static func offerTitle(_ app: App) -> String {
-        app.isBrowser ? "Mic on in \(app.name)" : "Call on \(app.name)"
+    /// The call's name: the app's, or Meet for a browser seen on a Meet call (`sure`).
+    public static func callName(_ app: App, sure: Bool) -> String {
+        app.isBrowser && sure ? "Meet" : app.name
     }
 
-    /// The offer's second line: the question, and for a browser the doubt it cannot settle.
-    public static func offerLine(_ app: App) -> String {
-        app.isBrowser ? "In a call? Take notes on this Mac." : "Take notes of it on this Mac?"
+    /// What the offer says: a call when it surely is one; for a browser's microphone alone, only what is known.
+    public static func offerTitle(_ app: App, sure: Bool) -> String {
+        app.isBrowser && !sure ? "Mic on in \(app.name)" : "Call on \(callName(app, sure: sure))"
+    }
+
+    /// The offer's second line: the question, and for a browser's microphone alone the doubt it cannot settle.
+    public static func offerLine(_ app: App, sure: Bool) -> String {
+        app.isBrowser && !sure ? "In a call? Take notes on this Mac." : "Take notes of it on this Mac?"
     }
 }

@@ -4,19 +4,27 @@ import UndertoneCore
 
 /// The note's window: what is being said, as it is said, and the note once it ends. A plain macOS window: the note's name and its
 /// state in the title bar, its actions in the toolbar, the transcript as the whole content, in the system's light or dark.
-/// It shows itself without taking the focus from the call; a click makes it the window in front.
+/// It shows itself without taking the focus from the call; a click makes it the window in front. While it is open Undertone is
+/// an app like the others, in the Dock and in ⌘⇥, so the note can be found again; closed, Undertone is back in the menu bar only.
 @MainActor
-final class NoteWindow {
+final class NoteWindow: NSObject, NSWindowDelegate {
     struct Actions {
         var stop: () -> Void
+        var resume: () -> Void
         var copy: () -> Void
         var reveal: () -> Void
+        var slides: (Bool) -> Void
     }
 
     private var window: NSWindow?
 
-    func show(_ model: NoteModel, actions: Actions) {
+    /// Whether a note was shown, so it can be shown again: the open one, or the last one taken.
+    var hasNote: Bool { window?.contentViewController != nil }
+
+    /// Puts the note in the window; `front` brings it over the other windows, without taking the focus.
+    func show(_ model: NoteModel, front: Bool = true, actions: Actions) {
         let window = self.window ?? Self.make()
+        window.delegate = self
         self.window = window
         let controller = NSHostingController(rootView: NoteView(model: model, actions: actions))
         // The view's title, subtitle and toolbar become the window's own.
@@ -24,33 +32,51 @@ final class NoteWindow {
         let frame = window.frame
         window.contentViewController = controller
         window.setFrame(frame, display: false)
-        window.orderFrontRegardless()
+        if front {
+            Self.inDock(true)
+            window.orderFrontRegardless()
+        }
     }
 
     /// Brings the window back to the front, focused.
     func focus() {
-        guard let window else { return }
+        guard let window, window.contentViewController != nil else { return }
+        Self.inDock(true)
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
     }
 
     func close() {
         window?.orderOut(nil)
+        Self.inDock(false)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        Self.inDock(false)
+    }
+
+    /// In the Dock and ⌘⇥ while a note is open, in the menu bar only after.
+    private static func inDock(_ on: Bool) {
+        let policy: NSApplication.ActivationPolicy = on ? .regular : .accessory
+        if NSApp.activationPolicy() != policy { NSApp.setActivationPolicy(policy) }
     }
 
     private static func make() -> NSWindow {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 640),
+            contentRect: NSRect(x: 0, y: 0, width: 460, height: 560),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
         window.toolbarStyle = .unified
         window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 400, height: 320)
+        window.minSize = NSSize(width: 360, height: 300)
         window.collectionBehavior = [.fullScreenAuxiliary]
-        if !window.setFrameUsingName("NoteWindow") { window.center() }
-        window.setFrameAutosaveName("NoteWindow")
+        // The first time on the right of the screen, beside the call rather than over it; after, where it was left.
+        if !window.setFrameUsingName("Note"), let screen = NSScreen.main?.visibleFrame {
+            window.setFrameOrigin(NSPoint(x: screen.maxX - window.frame.width - 20, y: screen.maxY - window.frame.height - 20))
+        }
+        window.setFrameAutosaveName("Note")
         return window
     }
 }
@@ -67,7 +93,7 @@ private struct NoteView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if let call = model.call, unheard { MacSoundHint(app: call) }
             }
-            .frame(minWidth: 400, minHeight: 280)
+            .frame(minWidth: 360, minHeight: 280)
             .background(Color(nsColor: .textBackgroundColor))
             .navigationTitle(model.title)
             .navigationSubtitle(subtitle)
@@ -92,7 +118,29 @@ private struct NoteView: View {
         return String(localized: "\(minutes) min · \(words) words")
     }
 
+    /// The design's `on`: a switch that is on.
+    private static let on = Color(red: 0.24, green: 0.86, blue: 0.55)
+
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        if model.recording, let slides = model.slides {
+            ToolbarItem(placement: .primaryAction) {
+                // The toolbar drops a switch's own label: the word stands beside it, and a click on it flips the switch too.
+                HStack(spacing: 7) {
+                    Text("Slides")
+                        .font(.callout.weight(slides ? .semibold : .regular))
+                        .foregroundStyle(slides ? Self.on : .secondary)
+                        .onTapGesture { actions.slides(!slides) }
+                    Toggle("Slides", isOn: Binding(get: { slides }, set: { actions.slides($0) }))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                        .tint(Self.on)
+                }
+                .padding(.horizontal, 6)
+                .animation(.spring(response: 0.26, dampingFraction: 0.8), value: slides)
+                .help(slides ? "Keeping what is shared in the call. Click to stop." : "Keep what is shared in the call in this note")
+            }
+        }
         if model.recording {
             ToolbarItem(placement: .primaryAction) {
                 Button(action: actions.stop) {
@@ -104,6 +152,15 @@ private struct NoteView: View {
                 .help("End the note and save it (⌥M)")
             }
         } else {
+            if model.canResume {
+                ToolbarItem(placement: .primaryAction) {
+                    Button(action: actions.resume) {
+                        Label("Resume", systemImage: "record.circle")
+                            .labelStyle(.titleAndIcon)
+                    }
+                    .help("Go on recording in this note")
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button(action: actions.copy) {
                     Label("Copy", systemImage: "doc.on.doc")
@@ -122,28 +179,109 @@ private struct NoteView: View {
         }
     }
 
+    /// The transcript, with each picture of the shared screen as a small mark where it was shown, and every picture in a strip
+    /// above. The two move together: a click on a frame of the strip scrolls the transcript to it, and the strip lights and
+    /// centres the picture of the part being read. The transcript follows what is said only while it is at the end: scrolled
+    /// back, it stays, and a button says there is new text below.
     private var transcript: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 20) {
-                    ForEach(model.transcript.turns) { turn in
-                        TurnView(turn: turn)
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(beats.enumerated()), id: \.element.id) { index, beat in
+                        BeatView(beat: beat, current: current)
+                            .padding(.top, index == 0 ? 0 : beat.opens ? 20 : 6)
                     }
-                    Color.clear.frame(height: 1).id("end")
                 }
+                .scrollTargetLayout()
                 .frame(maxWidth: 680, alignment: .leading)
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 20)
+                .padding(.leading, 36)
+                .padding(.trailing, 24)
+                .padding(.top, 20)
+                .padding(.bottom, 28)
                 .textSelection(.enabled)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.scroll)) } action: { frame in
+                    follow(frame, proxy)
+                }
+                Color.clear.frame(height: 1).id(Self.end)
+            }
+            .scrollPosition(id: $top)
+            .defaultScrollAnchor(model.recording ? .bottom : .top)
+            .coordinateSpace(.named(Self.scroll))
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { viewport = $0 }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if !model.transcript.shots.isEmpty {
+                    Filmstrip(shots: model.transcript.shots, current: current) { path in
+                        following = false
+                        withAnimation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.9)) {
+                            if let beat = beats.first(where: { $0.shots.contains { $0.path == path } }) {
+                                proxy.scrollTo(beat.id, anchor: .top)
+                            }
+                        }
+                    }
+                    .transition(.opacity)
+                }
             }
             .overlay {
-                if model.transcript.lines.isEmpty { empty }
+                if model.transcript.lines.isEmpty && model.transcript.shots.isEmpty { empty }
             }
+            .overlay(alignment: .bottom) {
+                if unseen {
+                    NewTextButton { toEnd(proxy, animated: true) }
+                        .padding(.bottom, 16)
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.spring(response: 0.3, dampingFraction: 0.86), value: unseen)
             .onChange(of: model.transcript) {
-                guard model.recording else { return }
-                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("end", anchor: .bottom) }
+                if model.recording && !following { unseen = true }
             }
+        }
+    }
+
+    private static let scroll = "transcript"
+    private static let end = "end"
+
+    @State private var viewport: CGSize = .zero
+    @State private var contentHeight: CGFloat = 0
+    @State private var following = true
+    @State private var unseen = false
+    /// The first entry at the top of the window.
+    @State private var top: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The picture of the part being read: the last one shown before the entry at the top of the window; at the end, the last.
+    private var current: String? {
+        let shots = model.transcript.shots
+        guard let last = shots.last else { return nil }
+        if following { return last.path }
+        guard let top, let beat = beats.first(where: { $0.id == top }) else { return nil }
+        return shots.last { $0.start <= beat.start }?.path
+    }
+
+    private var beats: [MeetingTranscript.Beat] { model.transcript.beats }
+
+    /// The content moved or grew. Grown while at the end, it goes to the new end; moved with its size unchanged, the reader
+    /// scrolled, and whether it now ends at the bottom of the window says whether to follow.
+    private func follow(_ frame: CGRect, _ proxy: ScrollViewProxy) {
+        let grew = abs(frame.height - contentHeight) > 0.5
+        contentHeight = frame.height
+        if grew {
+            if following && model.recording { toEnd(proxy, animated: false) }
+            return
+        }
+        let atEnd = frame.maxY - viewport.height < 40
+        if atEnd != following { following = atEnd }
+        if atEnd && unseen { unseen = false }
+    }
+
+    private func toEnd(_ proxy: ScrollViewProxy, animated: Bool) {
+        following = true
+        unseen = false
+        if animated && !reduceMotion {
+            withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(Self.end, anchor: .bottom) }
+        } else {
+            proxy.scrollTo(Self.end, anchor: .bottom)
         }
     }
 
@@ -160,30 +298,472 @@ private struct NoteView: View {
     }
 }
 
-/// One speaker's turn: who and when, then what they said as one paragraph. Firm sentences in the label colour, the one still
-/// being read in the secondary colour.
-private struct TurnView: View {
-    let turn: MeetingTranscript.Turn
+/// A stretch of a turn: who and when over the turn's first stretch, then its sentences as one paragraph, firm sentences in
+/// the label colour and the one still being read in the secondary colour. The pictures shown just before it hang in the
+/// margin at its first line, as one mark however many they are, so the text reads on uncut.
+private struct BeatView: View {
+    let beat: MeetingTranscript.Beat
+    let current: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(LocalizedStringKey(turn.channel.label))
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(turn.channel == .me ? AnyShapeStyle(.primary) : AnyShapeStyle(.tint))
-                Text(MeetingTranscript.clock(turn.start))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+            if beat.opens {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(LocalizedStringKey(beat.channel.label))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(beat.channel == .me ? AnyShapeStyle(.primary) : AnyShapeStyle(.tint))
+                    Text(MeetingTranscript.clock(beat.turnStart))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
             }
-            turn.lines.enumerated().reduce(Text("")) { text, item in
+            paragraph
+                .overlay(alignment: .topLeading) {
+                    if !beat.shots.isEmpty {
+                        // In the margin, its right edge 8 points from the text.
+                        ShotMark(shots: beat.shots, lit: beat.shots.contains { $0.path == current })
+                            .frame(width: 28, alignment: .trailing)
+                            .offset(x: -36)
+                    }
+                }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder private var paragraph: some View {
+        if beat.lines.isEmpty {
+            Color.clear.frame(height: 18)
+        } else {
+            beat.lines.enumerated().reduce(Text("")) { text, item in
                 text + Text((item.offset == 0 ? "" : " ") + item.element.text)
                     .foregroundColor(item.element.final ? Color(nsColor: .labelColor) : Color(nsColor: .secondaryLabelColor))
             }
             .font(.system(size: 14))
             .lineSpacing(3)
             .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Every picture of the shared screen, in a row under the toolbar: a frame and its time each. The picture of the part being
+/// read is lit and the others are dimmed; the row slides to keep it in the middle. A click goes to the picture in the
+/// transcript. A new picture comes in with a short rise. When the row is longer than the window, it fades out on the side
+/// where it goes on, and a round arrow there turns it by a window's width.
+private struct Filmstrip: View {
+    let shots: [MeetingTranscript.Shot]
+    let current: String?
+    let select: (String) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var row: CGRect = .zero
+    @State private var width: CGFloat = 0
+
+    private static let step: CGFloat = 82  // a frame, 72, and the gap after it, 10
+    private static let inset: CGFloat = 16
+
+    private var before: Bool { row.minX < -1 }
+    private var after: Bool { row.maxX > width + 1 }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(shots, id: \.path) { shot in
+                        StripFrame(shot: shot, lit: current == nil || shot.path == current) { select(shot.path) }
+                            .id(shot.path)
+                            .transition(reduceMotion ? .opacity : .scale(scale: 0.6, anchor: .bottom).combined(with: .opacity))
+                    }
+                }
+                .padding(.horizontal, Self.inset)
+                .padding(.top, 10)
+                .padding(.bottom, 8)
+                .animation(.spring(response: 0.35, dampingFraction: 0.82), value: shots.map(\.path))
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("strip")) } action: { row = $0 }
+            }
+            .coordinateSpace(.named("strip"))
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .mask {
+                HStack(spacing: 0) {
+                    LinearGradient(colors: [before ? .clear : .black, .black], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 56)
+                    Color.black
+                    LinearGradient(colors: [.black, after ? .clear : .black], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 56)
+                }
+                .animation(.easeOut(duration: 0.2), value: before)
+                .animation(.easeOut(duration: 0.2), value: after)
+            }
+            .overlay(alignment: .leading) {
+                if before {
+                    StripArrow(forward: false) { turn(proxy, forward: false) }
+                        .transition(.opacity)
+                }
+            }
+            .overlay(alignment: .trailing) {
+                if after {
+                    StripArrow(forward: true) { turn(proxy, forward: true) }
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: before)
+            .animation(.easeOut(duration: 0.2), value: after)
+            .onChange(of: current) { _, path in
+                guard let path else { return }
+                withAnimation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.9)) {
+                    proxy.scrollTo(path, anchor: .center)
+                }
+            }
+            .task {
+                // Once the row is laid out: straight to the picture being read.
+                try? await Task.sleep(for: .milliseconds(60))
+                if let current { proxy.scrollTo(current, anchor: .center) }
+            }
+        }
+        .frame(height: 76)
+        .background(.bar)
+        .overlay(alignment: .bottom) { Divider() }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text("Shared screen"))
+    }
+
+    /// A window's width of frames on, less one, so the last frame seen is still there to keep one's place.
+    private func turn(_ proxy: ScrollViewProxy, forward: Bool) {
+        guard !shots.isEmpty else { return }
+        let first = Int(((-row.minX - Self.inset) / Self.step).rounded(.up)).clamped(0, shots.count - 1)
+        let page = max(1, Int(width / Self.step) - 1)
+        let target = (forward ? first + page : first - page).clamped(0, shots.count - 1)
+        withAnimation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.9)) {
+            proxy.scrollTo(shots[target].path, anchor: .leading)
+        }
+    }
+}
+
+/// The round arrow at an end of the filmstrip, over the frames, at the height of the pictures.
+private struct StripArrow: View {
+    let forward: Bool
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: forward ? "chevron.right" : "chevron.left")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(hovered ? .primary : .secondary)
+                .frame(width: 26, height: 26)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .modifier(Round())
+        .scaleEffect(hovered ? 1.08 : 1)
+        .onHover { hovered = $0 }
+        .animation(.easeOut(duration: 0.15), value: hovered)
+        .padding(.horizontal, 8)
+        .padding(.bottom, 14)
+        .help(forward ? "Later pictures" : "Earlier pictures")
+        .accessibilityLabel(Text(forward ? "Later pictures" : "Earlier pictures"))
+    }
+
+    private struct Round: ViewModifier {
+        func body(content: Content) -> some View {
+            if #available(macOS 26, *) {
+                content.glassEffect(.regular.interactive(), in: Circle())
+            } else {
+                content
+                    .background(.regularMaterial, in: Circle())
+                    .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+            }
+        }
+    }
+}
+
+private extension Int {
+    func clamped(_ low: Int, _ high: Int) -> Int { Swift.min(Swift.max(self, low), high) }
+}
+
+private struct StripFrame: View {
+    let shot: MeetingTranscript.Shot
+    let lit: Bool
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                ShotImage(path: shot.path, size: 240)
+                    .frame(width: 72, height: 45)
+                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .strokeBorder(lit ? Color.primary.opacity(0.9) : Color(nsColor: .separatorColor), lineWidth: lit ? 1.5 : 1)
+                    }
+                Text(MeetingTranscript.clock(shot.start))
+                    .font(.system(size: 10, weight: lit ? .semibold : .regular).monospacedDigit())
+                    .foregroundStyle(lit ? .primary : .secondary)
+            }
+            .opacity(lit || hovered ? 1 : 0.5)
+            .scaleEffect(lit ? 1 : 0.94, anchor: .bottom)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .animation(.spring(response: 0.3, dampingFraction: 0.86), value: lit)
+        .animation(.easeOut(duration: 0.15), value: hovered)
+        .help(Text("Shared screen at \(MeetingTranscript.clock(shot.start))"))
+        .accessibilityLabel(Text("Shared screen at \(MeetingTranscript.clock(shot.start))"))
+        .accessibilityAddTraits(lit ? .isSelected : [])
+        .contextMenu {
+            Button("Open in Preview") { NSWorkspace.shared.open(Notes.folder.appendingPathComponent(shot.path)) }
+            if !shot.text.isEmpty {
+                Button("Copy Text") { ScreenText.copy(shot.text) }
+            }
+        }
+    }
+}
+
+/// The pictures shown at one point of the transcript, as one mark in the margin: a glyph, and how many when more than one.
+/// Faint, lit when it holds the picture of the part being read. A click opens them large, one at a time.
+private struct ShotMark: View {
+    let shots: [MeetingTranscript.Shot]
+    let lit: Bool
+    @State private var opened = false
+    @State private var hovered = false
+
+    var body: some View {
+        Button { opened = true } label: {
+            HStack(spacing: 2) {
+                if shots.count > 1 {
+                    Text(verbatim: "\(shots.count)")
+                        .font(.system(size: 9, weight: .semibold).monospacedDigit())
+                }
+                Image(systemName: "rectangle.on.rectangle")
+                    .font(.system(size: 10, weight: .medium))
+            }
+            .foregroundStyle(lit || hovered ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
+            .frame(height: 18)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .animation(.easeOut(duration: 0.15), value: lit || hovered)
+        .help(Text(label))
+        .accessibilityLabel(Text(label))
+        .popover(isPresented: $opened, arrowEdge: .leading) { SlideViewer(shots: shots) }
+    }
+
+    private var label: String {
+        shots.map { String(localized: "Shared screen at \(MeetingTranscript.clock($0.start))") }.joined(separator: ", ")
+    }
+}
+
+/// A picture large, over the transcript: a click opens it in Preview. Under it, the text read in it, to select or copy.
+/// Pictures shown at one point, large: one at a time, with arrows (and the arrow keys) when there are more. A click opens
+/// the picture in Preview. Under it, the text read in it, to select or copy.
+private struct SlideViewer: View {
+    let shots: [MeetingTranscript.Shot]
+    @State private var index = 0
+
+    private var shot: MeetingTranscript.Shot { shots[min(index, shots.count - 1)] }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { NSWorkspace.shared.open(Notes.folder.appendingPathComponent(shot.path)) } label: {
+                ShotImage(path: shot.path, size: nil)
+                    .id(shot.path)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(maxWidth: 620, maxHeight: 400)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .help("Open in Preview")
+            .padding(12)
+            if shots.count > 1 {
+                HStack(spacing: 12) {
+                    Button { index -= 1 } label: { Image(systemName: "chevron.left") }
+                        .disabled(index == 0)
+                        .keyboardShortcut(.leftArrow, modifiers: [])
+                        .accessibilityLabel(Text("Earlier pictures"))
+                    Text(verbatim: "\(index + 1) / \(shots.count)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: 44)
+                    Button { index += 1 } label: { Image(systemName: "chevron.right") }
+                        .disabled(index == shots.count - 1)
+                        .keyboardShortcut(.rightArrow, modifiers: [])
+                        .accessibilityLabel(Text("Later pictures"))
+                }
+                .buttonStyle(.borderless)
+                .frame(maxWidth: .infinity)
+                .padding(.bottom, 10)
+            }
+            Divider()
+            ScreenText(lines: shot.text, time: shot.start)
+                .id(shot.path)
+        }
+        .frame(width: 644)
+    }
+}
+
+/// "Copy Text", then "Copied" for a moment: the icon and the word cross-fade in place, the button keeps its width (that of
+/// the longer word) and nothing leaves it.
+private struct CopyLabel: View {
+    let copied: Bool
+
+    var body: some View {
+        HStack(spacing: 5) {
+            ZStack {
+                Image(systemName: "doc.on.doc").opacity(copied ? 0 : 1)
+                Image(systemName: "checkmark").fontWeight(.semibold).opacity(copied ? 1 : 0)
+            }
+            .frame(width: 13, height: 13)
+            ZStack(alignment: .leading) {
+                Text("Copy Text").opacity(copied ? 0 : 1)
+                Text("Copied").opacity(copied ? 1 : 0)
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: copied)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(copied ? "Copied" : "Copy Text"))
+    }
+}
+
+/// The text read in a picture, as lines to read and select, with one button to copy it all.
+private struct ScreenText: View {
+    let lines: [String]
+    let time: Double
+    @State private var copied = false
+
+    static func copy(_ lines: [String]) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(lines.joined(separator: "\n"), forType: .string)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Text on the screen")
+                    .font(.headline)
+                Text(MeetingTranscript.clock(time))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 16)
+                if !lines.isEmpty {
+                    Button {
+                        Self.copy(lines)
+                        copied = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(1.5))
+                            copied = false
+                        }
+                    } label: {
+                        CopyLabel(copied: copied)
+                    }
+                    .controlSize(.small)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            .padding(.bottom, 8)
+            if lines.isEmpty {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("Reading text…")
+                }
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 14)
+            } else {
+                ScrollView {
+                    Text(lines.joined(separator: "\n"))
+                        .font(.system(size: 13))
+                        .lineSpacing(4)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 14)
+                }
+                .frame(height: min(220, CGFloat(lines.count) * 21 + 14))
+            }
+        }
+    }
+}
+
+/// A picture of the shared screen from the note's folder, read off the main thread: shrunk to `size` pixels on its long side
+/// for the small frames, whole when `size` is nil. Read once and kept.
+private struct ShotImage: View {
+    let path: String
+    let size: Int?
+    @State private var image: NSImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(nsImage: image)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: size == nil ? .fit : .fill)
+            } else {
+                Rectangle().fill(.quaternary)
+            }
+        }
+        .task(id: path) { image = await ShotImages.shared.image(path, size: size) }
+    }
+}
+
+@MainActor
+private final class ShotImages {
+    static let shared = ShotImages()
+    private let cache = NSCache<NSString, NSImage>()
+
+    func image(_ path: String, size: Int?) async -> NSImage? {
+        let key = "\(path)@\(size ?? 0)" as NSString
+        if let image = cache.object(forKey: key) { return image }
+        let url = Notes.folder.appendingPathComponent(path)
+        let image = await Task.detached(priority: .utility) { () -> NSImage? in
+            guard let size else { return NSImage(contentsOf: url) }
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                      kCGImageSourceCreateThumbnailFromImageAlways: true,
+                      kCGImageSourceThumbnailMaxPixelSize: size,
+                      kCGImageSourceCreateThumbnailWithTransform: true,
+                  ] as CFDictionary)
+            else { return nil }
+            return NSImage(cgImage: cg, size: .zero)
+        }.value
+        if let image { cache.setObject(image, forKey: key) }
+        return image
+    }
+}
+
+/// Over the end of the transcript while it is scrolled back and more was said: one click to the end.
+private struct NewTextButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label("New text", systemImage: "arrow.down")
+                .font(.callout.weight(.medium))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .modifier(Floating())
+        .help("Go to the end of the transcript")
+        .keyboardShortcut(.downArrow, modifiers: .command)
+    }
+
+    private struct Floating: ViewModifier {
+        func body(content: Content) -> some View {
+            if #available(macOS 26, *) {
+                content.glassEffect(.regular.interactive(), in: Capsule())
+            } else {
+                content
+                    .background(.regularMaterial, in: Capsule())
+                    .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+            }
+        }
     }
 }
 

@@ -29,7 +29,24 @@ public struct MeetingTranscript: Sendable, Equatable {
         public var id: String { lines[0].id }
     }
 
+    /// A picture of the shared screen, kept beside the note.
+    public struct Shot: Sendable, Equatable {
+        /// Seconds from the note's start.
+        public var start: Double
+        /// The picture's path from the note's folder, as a Markdown link takes it.
+        public var path: String
+        /// The text read in it, for search and for an AI reading the note; hidden when the note is shown.
+        public var text: [String]
+
+        public init(start: Double, path: String, text: [String]) {
+            self.start = start
+            self.path = path
+            self.text = text
+        }
+    }
+
     public private(set) var lines: [Line] = []
+    public private(set) var shots: [Shot] = []
 
     public init() {}
 
@@ -55,6 +72,99 @@ public struct MeetingTranscript: Sendable, Equatable {
         insert(Line(channel: channel, segment: segment, start: start, text: text, final: true))
     }
 
+    /// A picture of the shared screen, in its place by time.
+    public mutating func add(_ shot: Shot) {
+        let at = shots.firstIndex { $0.start > shot.start } ?? shots.count
+        shots.insert(shot, at: at)
+    }
+
+    /// The text read in a picture, once it is read well: it replaces what was there.
+    public mutating func setText(_ text: [String], forShot path: String) {
+        guard let index = shots.firstIndex(where: { $0.path == path }) else { return }
+        shots[index].text = text
+    }
+
+    /// What the note shows, in order: each turn, and each picture where it was taken, before the turn that follows it.
+    public enum Entry: Sendable, Equatable, Identifiable {
+        case turn(Turn)
+        case shot(Shot)
+
+        public var id: String {
+            switch self {
+            case .turn(let turn): "turn-" + turn.id
+            case .shot(let shot): "shot-" + shot.path
+            }
+        }
+
+        /// Seconds from the note's start.
+        public var start: Double {
+            switch self {
+            case .turn(let turn): turn.start
+            case .shot(let shot): shot.start
+            }
+        }
+    }
+
+    public var entries: [Entry] {
+        var out: [Entry] = []
+        var pending = shots[...]
+        for turn in turns {
+            while let shot = pending.first, shot.start < turn.start {
+                out.append(.shot(shot))
+                pending = pending.dropFirst()
+            }
+            out.append(.turn(turn))
+        }
+        out += pending.map(Entry.shot)
+        return out
+    }
+
+    /// A stretch of one turn, as the note shows it: the pictures shown just before it, then its sentences until the next
+    /// picture. A turn is cut where a picture came, so a picture sits at the sentence it was shown at even in an hour-long
+    /// turn, and pictures shown between the same two sentences stay together. Pictures after the last sentence make a last
+    /// stretch with no sentence.
+    public struct Beat: Sendable, Equatable, Identifiable {
+        public var channel: Channel
+        /// The turn's start: shown over the turn's first stretch only.
+        public var turnStart: Double
+        /// Whether it opens its turn.
+        public var opens: Bool
+        public var shots: [Shot]
+        public var lines: [Line]
+
+        public var id: String { lines.first.map { "line-" + $0.id } ?? "shots-" + (shots.first?.path ?? "") }
+        /// Seconds from the note's start: its first sentence, or its first picture.
+        public var start: Double { lines.first?.start ?? shots.first?.start ?? turnStart }
+    }
+
+    public var beats: [Beat] {
+        var out: [Beat] = []
+        var pending = shots[...]
+        for turn in turns {
+            var beat = Beat(channel: turn.channel, turnStart: turn.start, opens: true, shots: [], lines: [])
+            for line in turn.lines {
+                var before: [Shot] = []
+                while let shot = pending.first, shot.start < line.start {
+                    before.append(shot)
+                    pending = pending.dropFirst()
+                }
+                if !before.isEmpty, !beat.lines.isEmpty {
+                    out.append(beat)
+                    beat = Beat(channel: turn.channel, turnStart: turn.start, opens: false, shots: [], lines: [])
+                }
+                beat.shots += before
+                beat.lines.append(line)
+            }
+            out.append(beat)
+        }
+        if !pending.isEmpty {
+            let last = out.last
+            out.append(Beat(channel: last?.channel ?? .them, turnStart: last?.turnStart ?? 0, opens: false,
+                            shots: Array(pending), lines: []))
+        }
+        return out
+    }
+
     /// Takes a line out: it was an echo.
     public mutating func remove(_ channel: Channel, segment: Int) {
         if let index = index(channel, segment) { lines.remove(at: index) }
@@ -78,14 +188,38 @@ public struct MeetingTranscript: Sendable, Equatable {
         return turns
     }
 
-    /// The note as Markdown: a title, then each turn with its speaker and time. Only final lines.
+    /// The note as Markdown: a title, then each turn with its speaker and time, and the pictures of the shared screen where
+    /// they were taken. Only final lines.
     public func markdown(title: String) -> String {
         var out = "# \(title)\n"
         var final = self
         final.lines = lines.filter(\.final)
+        var pending = shots[...]
+        func pictures(before time: Double) {
+            while let shot = pending.first, shot.start < time {
+                out += "\n" + Self.markdown(shot) + "\n"
+                pending = pending.dropFirst()
+            }
+        }
         for turn in final.turns {
+            pictures(before: turn.start)
             out += "\n**\(turn.channel.label)** · \(Self.clock(turn.start))\n"
             out += turn.lines.map(\.text).joined(separator: " ") + "\n"
+        }
+        pictures(before: .infinity)
+        return out
+    }
+
+    /// `![Shared screen · 3:12](folder/3-12.png)`, then the text read in it, folded: Obsidian, GitHub and most previews show
+    /// "Text on the screen" to open, and search and an AI read it all.
+    static func markdown(_ shot: Shot) -> String {
+        let link = shot.path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? shot.path
+        var out = "![Shared screen · \(clock(shot.start))](\(link))"
+        let text = shot.text
+            .map { $0.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "<", with: "&lt;") }
+            .filter { !$0.isEmpty }
+        if !text.isEmpty {
+            out += "\n\n<details><summary>Text on the screen</summary>\n\n" + text.joined(separator: "  \n") + "\n\n</details>"
         }
         return out
     }

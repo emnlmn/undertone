@@ -31,6 +31,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.controller = controller
     }
 
+    /// A click on the Dock icon, there while a note is open: the note comes back in front.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        controller?.showNote()
+        return false
+    }
+
     /// A menu-bar app shows no menu, but its windows still need the Edit menu's key equivalents: without them ⌘V, the way a
     /// dictation is typed, does nothing in Undertone's own fields (the welcome's try-out, the note window).
     private static func editMenu() -> NSMenu {

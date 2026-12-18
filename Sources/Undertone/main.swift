@@ -52,6 +52,40 @@ if let flag = CommandLine.arguments.firstIndex(of: "--polish"), CommandLine.argu
     RunLoop.main.run()
 }
 
+// `Undertone --read-text <picture>`: the text of a picture, read with Vision's accurate reader, printed as a JSON list of its
+// lines. The app runs it for each picture of a shared screen it keeps, in a process of its own (SharedScreen.readApart).
+if let flag = CommandLine.arguments.firstIndex(of: "--read-text"), CommandLine.arguments.count > flag + 1 {
+    guard let lines = SharedScreen.read(URL(fileURLWithPath: CommandLine.arguments[flag + 1])),
+          let json = try? JSONEncoder().encode(lines) else { exit(1) }
+    FileHandle.standardOutput.write(json)
+    exit(0)
+}
+
+// `Undertone --shared-screen <bundle id> [seconds]`: captures that app's largest window as a note would, for 60 s or the given
+// seconds, into ./shared-screen; prints what Vision saw in each still picture and which ones were kept. A browser counts only on
+// a Meet call. Needs Screen Recording for the app that runs it (the terminal).
+if let flag = CommandLine.arguments.firstIndex(of: "--shared-screen"), CommandLine.arguments.count > flag + 1 {
+    let id = CommandLine.arguments[flag + 1]
+    let seconds = CommandLine.arguments.count > flag + 2 ? Double(CommandLine.arguments[flag + 2]) ?? 60 : 60
+    let app = CallApps.app(for: id) ?? CallApps.App(name: id, bundleID: id, isBrowser: false)
+    _ = NSApplication.shared  // ScreenCaptureKit needs the window server's connection, which the app sets up
+    print("Screen Recording: \(SharedScreen.permitted ? "granted" : "not granted")")
+    Task { @MainActor in
+        let screen = SharedScreen()
+        let folder = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("shared-screen")
+        screen.onLook = { look, shared in
+            let faces = look.faces.reduce(0, +)
+            print("looked: \(shared ? "SHARED" : "not shared") · faces \(String(format: "%.2f", faces)) · \(look.lines.count) lines · \(look.lines.prefix(3).joined(separator: " | "))")
+        }
+        screen.onShot = { shot in print("kept \(shot.path) at \(MeetingTranscript.clock(shot.start))") }
+        screen.start(app: app, started: Date(), folder: folder)
+        try? await Task.sleep(for: .seconds(seconds))
+        screen.stop()
+        exit(0)
+    }
+    RunLoop.main.run()
+}
+
 // `Undertone --microphones`: the inputs Core Audio lists, the default, the lid, and the one a dictation would use.
 if CommandLine.arguments.contains("--microphones") {
     let defaultID = Microphones.defaultInput()

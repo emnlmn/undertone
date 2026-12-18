@@ -64,6 +64,10 @@ nobody else in the call sees a note-taker.
 
 Each note is saved as a Markdown file, ready for Obsidian, Notion or your own AI tools.
 
+**Slides in your notes.** Turn on **Settings › Notes › Capture Shared Screens** and what others share in the call (slides,
+documents, code) is saved in the note, at the moment it was shown. Only shared screens, never the participants' faces, and
+the text on them is searchable. Off by default.
+
 ### Automatic call detection
 
 <p align="center">
@@ -72,9 +76,10 @@ Each note is saved as a Markdown file, ready for Obsidian, Notion or your own AI
 
 - **Never miss a meeting.** When a call starts in Zoom, Teams, Meet, FaceTime, Slack and more, Undertone offers to take notes.
 - **You decide.** Nothing is recorded until you click **Take notes**. Not this time? Ignore it.
+- **Or let it start.** Say yes the first time, or pick the apps in **Settings › Start Notes Automatically**, and notes start on their own in their calls, with 5 seconds to stop them.
 - **Nothing to stop.** When the call ends, the note is saved.
 
-Don't want it? Turn it off in **Settings › Offer Notes for Calls**. Requires macOS 14.2 or later.
+Don't want it? Turn it off in **Settings › Notes › Offer Notes for Calls**. Requires macOS 14.2 or later.
 
 ## Your data
 
@@ -84,7 +89,7 @@ Everything stays on your Mac as plain files you can read, move or delete. The on
 | Data | Location |
 |---|---|
 | Dictations | `~/Library/Application Support/Undertone/history.json` |
-| Meeting notes | `~/Library/Application Support/Undertone/Notes/*.md` |
+| Meeting notes | `~/Library/Application Support/Undertone/Notes/*.md`, shared screens in a folder beside each note |
 | Vocabulary | `~/Library/Application Support/Undertone/vocabulary.txt` |
 | Models | `~/Library/Application Support/FluidAudio/Models` |
 
@@ -129,6 +134,7 @@ the menu bar.
 | Microphone | To hear you |
 | Accessibility | To detect fn in any app, type the text, and detect Meet calls in a browser |
 | System Audio Recording | Only for meeting notes, to hear the other side of a call (macOS 14.2+) |
+| Screen Recording | Only if you turn on Capture Shared Screens |
 
 One more setting: in **System Settings › Keyboard**, set **Press 🌐 key to** to **Do Nothing**, or macOS also opens its emoji
 picker. The menu tells you when it is not.
@@ -171,6 +177,7 @@ The binary takes a few flags for checking things without the full app:
 | `--preview <state>` | Holds the island in one state: `hold`, `handsfree`, `writing`, `done`, `note`, `offer`… |
 | `--onboarding <step> [model state]` | Opens the welcome at one step: `welcome`, `permissions`, `try`, `polish`, `done` |
 | `--onboarding tour` | Plays the whole welcome on its own in 18 s, with pretend permissions: the README's recording |
+| `--shared-screen <bundle id> [seconds]` | Captures that app's window as a note would, into `./shared-screen`, and prints what was kept |
 | `--polish-eval` | Runs Smart Cleanup's evaluation set through the on-device model; prints each result and the timings |
 
 ### Layout
@@ -178,7 +185,7 @@ The binary takes a few flags for checking things without the full app:
 | Path | What is in it |
 |---|---|
 | `Sources/UndertoneCore` | Pure logic, tested: the fn gesture, vocabulary, history, level meter, the call apps, the meeting transcript, the cleanup (`Cleanup`, `Polish`, `Fidelity`) |
-| `Sources/Undertone` | The app: `Controller` (the flow), `Engine` (FluidAudio), `Recorder`, `SystemAudio`, `Inserter`, `Hotkey`, `Overlay` (the island), `Onboarding`, `Notetaker`, `CallWatch` (notices a call), `StatusMenu`, `Polisher` and `Smart` (the on-device model) |
+| `Sources/Undertone` | The app: `Controller` (the flow), `Engine` (FluidAudio), `Recorder`, `SystemAudio`, `Inserter`, `Hotkey`, `Overlay` (the island), `Onboarding`, `Notetaker`, `CallWatch` (notices a call), `SharedScreen` (the slides of a call), `StatusMenu`, `Polisher` and `Smart` (the on-device model) |
 | `Resources` | `Info.plist` (menu bar only) and the entitlements |
 | `scripts/bundle.sh`, `scripts/dmg.sh` | Build and sign `build/Undertone.app`, then pack it in `Undertone.dmg`; the icon is drawn by the app from its own mark |
 | `DESIGN.md` | The design system: one paper, one red, the island |

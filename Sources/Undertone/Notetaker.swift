@@ -24,8 +24,12 @@ final class NoteModel {
     /// The app of the call the note was taken from, when it was: in a call the other side should be heard from this Mac.
     var call: String?
     var file: URL?
+    /// Whether the shared screens of the call are being kept, while it records; nil without a call to capture.
+    var slides: Bool?
 
     var recording: Bool { ended == nil }
+    /// Ended, kept, and still the Notetaker's last note: it can go on.
+    var canResume = false
 
     init(started: Date) {
         self.started = started
@@ -66,6 +70,9 @@ final class Notetaker {
     private var feeds: [Channel: AsyncStream<Chunk>.Continuation] = [:]
     private var workers: [Task<Void, Never>] = []
     private var theirs = Ring(seconds: 40)
+    private let screen = SharedScreen()
+    /// The call of the open note, for capturing its shared screens from any moment of it.
+    private var screenCall: CallApps.App?
 
     private struct Chunk: Sendable {
         var audio: [Float]
@@ -77,9 +84,33 @@ final class Notetaker {
     }
 
     /// Opens a note. Returns at once: the microphone and the tap come up behind, and the audio waits for the VAD the first time.
-    func start(microphone: Microphones.Input?) -> NoteModel {
-        let started = Date()
-        let model = NoteModel(started: started)
+    /// With a `call`, and Capture Shared Screens on, what is shared in it is kept as pictures beside the note.
+    func start(microphone: Microphones.Input?, call: CallApps.App? = nil) -> NoteModel {
+        self.model?.canResume = false
+        let model = NoteModel(started: Date())
+        run = 0
+        open(model, microphone: microphone, call: call)
+        return model
+    }
+
+    /// Takes up again the note just stopped, the last one: the same file and window, the new lines after the old ones, their
+    /// times still counted from the note's start. With the call it was taken from, its shared screens are kept again too.
+    func resume(_ model: NoteModel, microphone: Microphones.Input?) -> Bool {
+        guard model === self.model, !model.recording else { return false }
+        model.ended = nil
+        model.canResume = false
+        run += 1
+        open(model, microphone: microphone, call: lastCall)
+        return true
+    }
+
+    /// The call of the last note, for taking it up again.
+    private var lastCall: CallApps.App?
+    /// How many times the note was taken up again: each run counts its sentences from zero, so they are kept apart by it.
+    private var run = 0
+
+    private func open(_ model: NoteModel, microphone: Microphones.Input?, call: CallApps.App?) {
+        let started = model.started
         model.microphone = microphone?.name
         self.model = model
         theirs = Ring(seconds: 40)
@@ -90,7 +121,8 @@ final class Notetaker {
         for channel in [Channel.me, .them] {
             let (stream, feed) = AsyncStream<Chunk>.makeStream()
             feeds[channel] = feed
-            workers.append(Task { await self.listen(channel, stream, started: started) })
+            let base = run * 1_000_000
+            workers.append(Task { await self.listen(channel, stream, started: started, base: base) })
         }
 
         let mic = Recorder(keepsSamples: false)
@@ -120,7 +152,39 @@ final class Notetaker {
                 log.error("Mac sound not tapped: \(error.localizedDescription, privacy: .public)")
             }
         }
-        return model
+        screenCall = call
+        lastCall = call
+        if call != nil { model.slides = false }
+        capturesScreen(SharedScreen.isOn)
+    }
+
+    /// Starts or stops keeping the call's shared screens in the open note, at any moment of it: from the offer's switch at the
+    /// start, or from the note's window after. Without the permission it is asked, and nothing starts until it is given.
+    func capturesScreen(_ on: Bool) {
+        guard let model, model.recording, let call = screenCall else { return }
+        guard on else {
+            screen.stop()
+            model.slides = false
+            return
+        }
+        guard SharedScreen.permitted else { return }
+        if model.slides == true { return }
+        model.slides = true
+        do {
+            screen.onShot = { [weak self, weak model] shot in
+                guard let model else { return }
+                model.transcript.add(shot)
+                self?.save(model)
+            }
+            screen.onText = { [weak self, weak model] path, lines in
+                // Not for a note thrown away: ended without a file, it is not written again.
+                guard let model, model.recording || model.file != nil else { return }
+                model.transcript.setText(lines, forShot: path)
+                self?.save(model)
+            }
+            let folder = Notes.url(for: model.started).deletingPathExtension()
+            screen.start(app: call, started: model.started, folder: folder)
+        }
     }
 
     /// Ends the note: the open sentences are read to the end and the note is written one last time.
@@ -133,6 +197,9 @@ final class Notetaker {
             }
         }
         mic = nil
+        screen.stop()
+        screenCall = nil
+        model.slides = nil
         stopMac?()
         stopMac = nil
         for feed in feeds.values { feed.finish() }
@@ -141,12 +208,27 @@ final class Notetaker {
         workers = []
         model.ended = Date()
         save()
+        model.canResume = model.file != nil
         return model
     }
 
-    /// Writes the note as Markdown in the Notes folder, once it has a line.
-    func save() {
-        guard let model, !model.transcript.isEmpty else { return }
+    /// Ends the note and keeps nothing of it: its file and its pictures are deleted. For a note started by itself and stopped
+    /// within its first seconds.
+    func discard() async {
+        guard let model else { return }
+        await stop()
+        let file = Notes.url(for: model.started)
+        try? FileManager.default.removeItem(at: file)
+        try? FileManager.default.removeItem(at: file.deletingPathExtension())
+        model.file = nil
+        model.canResume = false
+        self.model = nil
+    }
+
+    /// Writes the note as Markdown in the Notes folder, once it has a line. `target` is a note that may have ended: a picture's
+    /// text can arrive after.
+    func save(_ target: NoteModel? = nil) {
+        guard let model = target ?? model, !model.transcript.isEmpty || !model.transcript.shots.isEmpty else { return }
         let url = model.file ?? Notes.url(for: model.started)
         do {
             try FileManager.default.createDirectory(at: Notes.folder, withIntermediateDirectories: true)
@@ -159,7 +241,7 @@ final class Notetaker {
 
     // MARK: One channel
 
-    private func listen(_ channel: Channel, _ stream: AsyncStream<Chunk>, started: Date) async {
+    private func listen(_ channel: Channel, _ stream: AsyncStream<Chunk>, started: Date, base: Int) async {
         var settings = Ear.Settings()
         settings.threshold = 0.85  // FluidAudio's Silero on Core ML, its own default
         settings.release = 0.7
@@ -192,12 +274,12 @@ final class Notetaker {
                     probability = result.probability
                 }
                 for output in ear.push(window, probability: probability) {
-                    await read(output, channel, offset: offset!, reader: reader)
+                    await read(output.after(base), channel, offset: offset!, reader: reader)
                 }
             }
         }
         for output in ear.flush() {
-            await read(output, channel, offset: offset ?? 0, reader: reader)
+            await read(output.after(base), channel, offset: offset ?? 0, reader: reader)
         }
     }
 
@@ -285,5 +367,16 @@ private struct Ring {
         let start = position - base
         guard start >= 0, start + count <= audio.count else { return nil }
         return Array(audio[start..<(start + count)])
+    }
+}
+
+private extension Ear.Output {
+    /// The same output, its sentence numbered after `base`: a note taken up again goes on numbering where it was.
+    func after(_ base: Int) -> Ear.Output {
+        guard base > 0 else { return self }
+        switch self {
+        case .partial(let segment, let start, let audio): return .partial(segment: segment + base, start: start, audio: audio)
+        case .final(let segment, let start, let audio): return .final(segment: segment + base, start: start, audio: audio)
+        }
     }
 }

@@ -39,14 +39,15 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
         if menu.items.count > 0 { menu.addItem(.separator()) }
 
-        menu.addItem(submenu(String(localized: "Past Notes"), notesMenu()))
         let note = action(controller.isTakingNote ? String(localized: "Stop Note") : String(localized: "Start Note")) { [weak controller] in controller?.toggleNote() }
         note.keyEquivalent = "m"
         note.keyEquivalentModifierMask = .option
         menu.addItem(note)
-        if controller.isTakingNote {
-            menu.addItem(action(String(localized: "Show Note")) { [weak controller] in controller?.showNote() })
+        if controller.hasNote {
+            let title = controller.isTakingNote ? String(localized: "Show Note") : String(localized: "Show Last Note")
+            menu.addItem(action(title) { [weak controller] in controller?.showNote() })
         }
+        menu.addItem(submenu(String(localized: "Past Notes"), notesMenu()))
 
         menu.addItem(.separator())
         let dictations = Array(controller.history.entries.prefix(20))
@@ -122,35 +123,77 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         return list
     }
 
+    /// The calls notes can start in by themselves, and the apps each is seen in: Meet in any browser, so always listed; the
+    /// others only when installed.
+    private static let autoApps: [(name: String, bundles: Set<String>)] = [
+        ("Google Meet", CallApps.browsers),
+        ("Zoom", ["us.zoom.xos"]),
+        ("Microsoft Teams", ["com.microsoft.teams", "com.microsoft.teams2"]),
+        ("Webex", ["com.cisco.webexmeetingsapp", "Cisco-Systems.Spark"]),
+        ("Slack", ["com.tinyspeck.slackmacgap"]),
+        ("FaceTime", ["com.apple.FaceTime"]),
+    ]
+
+    /// One level, in sections: what notes do, where they start by themselves, dictation, and Undertone itself. A setting's
+    /// state is its checkmark; a line under it only when it needs something.
     private func settingsMenu() -> NSMenu {
         let list = NSMenu()
-        let offers = action(String(localized: "Offer Notes for Calls")) { [weak controller] in controller?.offersNotesForCalls.toggle() }
-        offers.state = controller.offersNotesForCalls ? .on : .off
-        list.addItem(offers)
-        let pill = action(String(localized: "Show Pill When Idle")) { [weak controller] in controller?.showsPillWhenIdle.toggle() }
-        pill.state = controller.showsPillWhenIdle ? .on : .off
-        list.addItem(pill)
-        let sounds = action(String(localized: "Play Sounds")) { Sounds.on.toggle() }
-        sounds.state = Sounds.on ? .on : .off
-        list.addItem(sounds)
-        if Smart.isAvailable {
-            let dictation = action(String(localized: "Smart Cleanup in Dictation")) { Smart.toggle(Smart.dictationKey) }
-            dictation.state = Smart.inDictation ? .on : .off
-            list.addItem(dictation)
-            let notes = action(String(localized: "Smart Cleanup in Notes")) { Smart.toggle(Smart.notesKey) }
-            notes.state = Smart.inNotes ? .on : .off
-            list.addItem(notes)
+
+        list.addItem(.sectionHeader(title: String(localized: "Notes")))
+        list.addItem(toggle(String(localized: "Offer Notes for Calls"), controller.offersNotesForCalls) { [weak controller] in
+            controller?.offersNotesForCalls.toggle()
+        })
+        list.addItem(toggle(String(localized: "Capture Shared Screens"), controller.capturesSharedScreens) { [weak controller] in
+            controller?.capturesSharedScreens.toggle()
+        })
+        if controller.capturesSharedScreens, !SharedScreen.permitted {
+            let needs = action(String(localized: "Needs Screen Recording · Open Settings…")) { SharedScreen.requestPermission() }
+            needs.indentationLevel = 1
+            list.addItem(needs)
         }
-        let login = action(String(localized: "Launch at Login")) {
+        if Smart.isAvailable {
+            list.addItem(toggle(String(localized: "Smart Cleanup"), Smart.inNotes) { Smart.toggle(Smart.notesKey) })
+        }
+
+        // Where notes start by themselves, with 5 seconds to stop them: the same choice as Yes after the first notes.
+        list.addItem(.sectionHeader(title: String(localized: "Start Notes Automatically")))
+        for app in Self.autoApps where app.name == "Google Meet"
+            || app.bundles.contains(where: { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil }) {
+            let on = !controller.autoNotes.isDisjoint(with: app.bundles)
+            list.addItem(toggle(app.name, on) { [weak controller] in
+                guard let controller else { return }
+                if on { controller.autoNotes.subtract(app.bundles) } else { controller.autoNotes.formUnion(app.bundles) }
+            })
+        }
+
+        if Smart.isAvailable {
+            list.addItem(.sectionHeader(title: String(localized: "Dictation")))
+            list.addItem(toggle(String(localized: "Smart Cleanup"), Smart.inDictation) { Smart.toggle(Smart.dictationKey) })
+        }
+
+        list.addItem(.sectionHeader(title: "Undertone"))
+        list.addItem(toggle(String(localized: "Show Pill When Idle"), controller.showsPillWhenIdle) { [weak controller] in
+            controller?.showsPillWhenIdle.toggle()
+        })
+        list.addItem(toggle(String(localized: "Play Sounds"), Sounds.on) { Sounds.on.toggle() })
+        list.addItem(toggle(String(localized: "Launch at Login"), SMAppService.mainApp.status == .enabled) {
             let service = SMAppService.mainApp
             if service.status == .enabled { try? service.unregister() } else { try? service.register() }
-        }
-        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        list.addItem(login)
+        })
+        // The files and screens that open elsewhere, apart from the switches. The vocabulary is for dictation and notes alike.
         list.addItem(.separator())
-        list.addItem(action(String(localized: "Edit Vocabulary…")) { NSWorkspace.shared.open(Paths.vocabulary) })
+        let vocabulary = action(String(localized: "Edit Vocabulary…")) { NSWorkspace.shared.open(Paths.vocabulary) }
+        vocabulary.toolTip = String(localized: "Names and words to write the way you spell them, in dictation and notes")
+        list.addItem(vocabulary)
         list.addItem(action(String(localized: "Show Welcome…")) { [weak controller] in controller?.showWelcome() })
         return list
+    }
+
+    /// A setting with its checkmark. A click turns it on or off and the menu stays open, so several can be changed at once.
+    private func toggle(_ title: String, _ on: Bool, _ run: @escaping @MainActor () -> Void) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.view = ToggleRow(title: title, on: on, run: run)
+        return item
     }
 
     private func submenu(_ title: String, _ menu: NSMenu) -> NSMenuItem {
@@ -204,4 +247,83 @@ private final class ClosureItem: NSMenuItem {
     required init(coder: NSCoder) { fatalError("not used") }
 
     @objc private func fire() { run() }
+}
+
+/// A menu row that stays open when clicked: a checkmark, the title, the menu's highlight under the pointer. AppKit closes a
+/// menu on any click of a plain item; a click on an item's own view does not.
+@MainActor
+private final class ToggleRow: NSView {
+    private let run: @MainActor () -> Void
+    private var on: Bool
+    private var hovering = false { didSet { needsDisplay = true } }
+    private let check = NSTextField(labelWithString: "✓")
+    private let label: NSTextField
+
+    init(title: String, on: Bool, run: @escaping @MainActor () -> Void) {
+        self.run = run
+        self.on = on
+        label = NSTextField(labelWithString: title)
+        super.init(frame: NSRect(x: 0, y: 0, width: 240, height: 22))
+        autoresizingMask = .width
+        for field in [check, label] {
+            field.font = .menuFont(ofSize: 0)
+            field.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(field)
+        }
+        check.font = .menuFont(ofSize: 0).withWeight(.semibold)
+        NSLayoutConstraint.activate([
+            check.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 11),
+            check.centerYAnchor.constraint(equalTo: centerYAnchor),
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 26),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -16),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+        setAccessibilityRole(.checkBox)
+        setAccessibilityLabel(title)
+        // As wide as its title asks; the menu then widens every row to its widest.
+        setFrameSize(intrinsicContentSize)
+        update()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: 26 + label.intrinsicContentSize.width + 30, height: 22)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovering = true; update() }
+    override func mouseExited(with event: NSEvent) { hovering = false; update() }
+    override func viewDidMoveToWindow() { hovering = false; update() }
+
+    override func mouseUp(with event: NSEvent) {
+        on.toggle()
+        run()
+        update()
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard hovering else { return }
+        NSColor.selectedContentBackgroundColor.setFill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 5, dy: 0), xRadius: 4, yRadius: 4).fill()
+    }
+
+    private func update() {
+        check.isHidden = !on
+        let color: NSColor = hovering ? .selectedMenuItemTextColor : .labelColor
+        check.textColor = color
+        label.textColor = color
+        setAccessibilityValue(on)
+    }
+}
+
+private extension NSFont {
+    func withWeight(_ weight: NSFont.Weight) -> NSFont {
+        .systemFont(ofSize: pointSize, weight: weight)
+    }
 }

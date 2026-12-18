@@ -42,9 +42,13 @@ final class Overlay {
         var key: String?
         var detail: String?
         var action: String?
+        /// A second answer, quiet, before the first: the "Never" of a question.
+        var secondary: String?
         /// An alert's time, run out by the ring around its ✕.
         var ends: Date?
         var seconds: TimeInterval = 0
+        /// The red dot of a note recording, before the text: a note started, or one that asks something.
+        var recording = false
     }
 
     @Observable @MainActor
@@ -60,8 +64,8 @@ final class Overlay {
         var banner: Banner?
         /// The model's download and preparation, 0...1, while it lasts.
         var progress: Double?
-        /// The icon of the app in the call, while the pill offers to take notes.
-        var offerIcon: NSImage?
+        /// The mark of the app in the call, by its name in `CallMarks`, while the pill offers to take notes.
+        var offerMark: String?
         var onTakeNotes: () -> Void = {}
         var onDecline: () -> Void = {}
         /// When the offer closes by itself, and how long it lasts; while the pointer is on it, the share of time left, frozen.
@@ -69,6 +73,9 @@ final class Overlay {
         var offerDuration: TimeInterval = 12
         var offerFrozen: Double?
         var offerLine = ""
+        /// The offer's Slides switch: nil without one (no shared screens to keep), else whether it is on.
+        var offerSlides: Bool?
+        var onToggleSlides: () -> Void = {}
         /// How much voice each bar holds, in seconds.
         static let step: TimeInterval = 0.1
         /// The voice, one level per slot of `step`, the newest last.
@@ -90,6 +97,7 @@ final class Overlay {
         var onCancel: () -> Void = {}
         var onBannerAction: () -> Void = {}
         var onBannerClose: () -> Void = {}
+        var onBannerSecondary: () -> Void = {}
     }
 
     /// The SwiftUI view's fixed size: room for the widest line and the open island with the line under it.
@@ -162,6 +170,7 @@ final class Overlay {
     private let panel = PillPanel()
     private var bannerWork: DispatchWorkItem?
     private var bannerAction: (() -> Void)?
+    private var bannerSecondary: (() -> Void)?
     private var doneWork: DispatchWorkItem?
     private var shrinkWork: DispatchWorkItem?
     private var screen: NSScreen?
@@ -241,6 +250,11 @@ final class Overlay {
             action?()
         }
         model.onBannerClose = { [weak self] in self?.dismissBanner() }
+        model.onBannerSecondary = { [weak self] in
+            let action = self?.bannerSecondary
+            self?.dismissBanner()
+            action?()
+        }
 
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -274,13 +288,22 @@ final class Overlay {
     /// The pill opens into the offer to take notes, for `seconds`, then closes again on its own. Its time runs out under
     /// the button, and stops while the pointer is on the pill. `decline` is ✕, not the time running out.
     func offer(
-        _ title: String, line: String, icon: NSImage?, for seconds: TimeInterval = 12,
+        _ title: String, line: String, mark: String?, for seconds: TimeInterval = 12, slides: Bool? = nil,
+        toggleSlides: @escaping () -> Bool = { false },
         take: @escaping () -> Void, decline: @escaping () -> Void
     ) {
         guard model.mode == .idle else { return }
         doneWork?.cancel()
-        model.offerIcon = icon
+        dismissBanner()
+        model.offerMark = mark
         model.offerLine = line
+        model.offerSlides = slides
+        model.onToggleSlides = { [weak self] in
+            guard let self else { return }
+            self.model.offerSlides = toggleSlides()
+            // A touch is the switch's answer, on a trackpad that can.
+            NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+        }
         model.onTakeNotes = { [weak self] in
             self?.endOffer()
             take()
@@ -345,13 +368,15 @@ final class Overlay {
     /// A sentence over the pill for `seconds`, with an optional action and close button. An action's time runs out under it.
     func banner(
         _ text: String, detail: String? = nil, key: String? = nil,
-        action: (title: String, run: () -> Void)? = nil, for seconds: TimeInterval = 3
+        action: (title: String, run: () -> Void)? = nil, secondary: (title: String, run: () -> Void)? = nil,
+        for seconds: TimeInterval = 3, recording: Bool = false
     ) {
         bannerWork?.cancel()
         bannerAction = action?.run
+        bannerSecondary = secondary?.run
         model.banner = Banner(
-            text: text, key: key, detail: detail, action: action?.title,
-            ends: Date().addingTimeInterval(seconds), seconds: seconds
+            text: text, key: key, detail: detail, action: action?.title, secondary: secondary?.title,
+            ends: Date().addingTimeInterval(seconds), seconds: seconds, recording: recording
         )
         refresh()
         let work = DispatchWorkItem { [weak self] in self?.dismissBanner() }
@@ -362,6 +387,7 @@ final class Overlay {
     func dismissBanner() {
         bannerWork?.cancel()
         bannerAction = nil
+        bannerSecondary = nil
         guard model.banner != nil else { return }
         model.banner = nil
         refresh()
@@ -562,6 +588,8 @@ enum Style {
     /// The answer's fill in a card: a warm off-white, softer than paper white on near-black.
     static let light = Color(red: 0.93, green: 0.92, blue: 0.89)
     static let record = Color(red: 1, green: 0.27, blue: 0.23)
+    /// A switch that is on, and only that: a fresh green, bright on paper.
+    static let on = Color(red: 0.24, green: 0.86, blue: 0.55)
     /// The capsule's change of shape: quick, settling without a bounce.
     static let shape = Animation.spring(response: 0.3, dampingFraction: 0.86)
     static let fade = Animation.easeOut(duration: 0.15)
@@ -619,12 +647,13 @@ private struct PillView: View {
     @ViewBuilder private var line: some View {
         if case .offer(let title) = model.mode {
             Offer(
-                title: title, line: model.offerLine, icon: model.offerIcon, deadline: model.offerDeadline,
-                duration: model.offerDuration, frozen: model.offerFrozen, take: model.onTakeNotes, decline: model.onDecline
+                title: title, line: model.offerLine, mark: model.offerMark, deadline: model.offerDeadline,
+                duration: model.offerDuration, frozen: model.offerFrozen, slides: model.offerSlides,
+                toggleSlides: model.onToggleSlides, take: model.onTakeNotes, decline: model.onDecline
             )
             .transition(reduceMotion ? .opacity : .scale(scale: 0.94, anchor: .top).combined(with: .opacity))
         } else if let banner = model.banner {
-            BannerView(banner: banner, onAction: model.onBannerAction, onClose: model.onBannerClose)
+            BannerView(banner: banner, onAction: model.onBannerAction, onSecondary: model.onBannerSecondary, onClose: model.onBannerClose)
                 .id(banner.id)
                 .transition(.focus(reduceMotion))
         } else if case .idle = model.mode, model.hovering {
@@ -1037,6 +1066,8 @@ struct Card<Mark: View, Actions: View>: View {
     var frozen: Double?
     /// Whether there is an answer beside ✕: without one the card ends under its sentence.
     var answered = true
+    /// A control at the start of the answers' row, apart from them: the offer's Slides switch.
+    var accessory: AnyView?
     let close: () -> Void
     @ViewBuilder let mark: Mark
     @ViewBuilder let actions: Actions
@@ -1066,6 +1097,7 @@ struct Card<Mark: View, Actions: View>: View {
                 .padding(.trailing, 24)
             if answered {
                 HStack(spacing: 8) {
+                    accessory
                     Spacer(minLength: 0)
                     actions
                 }
@@ -1083,11 +1115,13 @@ struct Card<Mark: View, Actions: View>: View {
     }
 }
 
-/// ✕ in a ring; the ring is the card's time, running out.
+/// ✕ in a ring; the ring is the time left before what it closes goes by itself. The one sign of time running out in Undertone:
+/// 28 in a card, 22 in a line.
 private struct CloseRing: View {
     let deadline: Date?
     let duration: TimeInterval
     let frozen: Double?
+    var size: CGFloat = 28
     let action: () -> Void
 
     var body: some View {
@@ -1105,10 +1139,10 @@ private struct CloseRing: View {
                     }
                 }
                 Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(size: size * 0.36, weight: .bold))
                     .foregroundStyle(.white)
             }
-            .frame(width: 28, height: 28)
+            .frame(width: size, height: size)
             .contentShape(Circle())
         }
         .buttonStyle(PillPress())
@@ -1133,25 +1167,40 @@ private struct CardButton: ViewModifier {
 private struct Offer: View {
     let title: String
     let line: String
-    let icon: NSImage?
+    let mark: String?
     let deadline: Date?
     let duration: TimeInterval
     let frozen: Double?
+    let slides: Bool?
+    let toggleSlides: () -> Void
     let take: () -> Void
     let decline: () -> Void
 
     static var size: CGSize { CGSize(width: Card<EmptyView, EmptyView>.width, height: Card<EmptyView, EmptyView>.height) }
 
+    /// The Slides switch under the question, when the call has screens to keep.
+    private var switches: AnyView? {
+        slides.map { on in
+            AnyView(CardSwitch(on: on, word: String(localized: "Slides"), help: String(localized: "Keep what is shared on screen in the note"),
+                               hint: String(localized: "Keeps what is shared on screen in the note"), action: toggleSlides) { SlidesMark(on: $0) }
+                // Flush with the card's text: the light reaches into the margin, the word does not.
+                .padding(.leading, -8))
+        }
+    }
+
     var body: some View {
-        Card(title: title, detail: line, deadline: deadline, duration: duration, frozen: frozen, close: decline) {
+        Card(
+            title: title, detail: line, deadline: deadline, duration: duration, frozen: frozen,
+            accessory: switches, close: decline
+        ) {
             Group {
-                if let icon {
-                    Image(nsImage: icon).resizable().interpolation(.high)
+                if let mark, let shape = CallMark(mark) {
+                    shape.fill(.white)
                 } else {
-                    Image(systemName: "video.fill").foregroundStyle(.white)
+                    Image(systemName: "video.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
                 }
             }
-            .frame(width: 18, height: 18)
+            .frame(width: 17, height: 17)
             .accessibilityHidden(true)
         } actions: {
             Button(action: take) {
@@ -1210,6 +1259,7 @@ private struct Done: View {
 struct BannerView: View {
     let banner: Overlay.Banner
     var onAction: () -> Void = {}
+    var onSecondary: () -> Void = {}
     var onClose: () -> Void = {}
 
     /// The widest a line gets.
@@ -1226,9 +1276,13 @@ struct BannerView: View {
                 title: banner.text, detail: detail, deadline: banner.ends, duration: banner.seconds,
                 answered: banner.action != nil, close: onClose
             ) {
-                Image(systemName: "exclamationmark.circle")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Style.record)
+                if banner.recording {
+                    RecordDot().frame(width: 14, height: 14)
+                } else {
+                    Image(systemName: "exclamationmark.circle")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Style.record)
+                }
             } actions: {
                 if let action = banner.action {
                     Button(action: onAction) { Text(action).modifier(CardButton()) }
@@ -1243,31 +1297,63 @@ struct BannerView: View {
     private var line: some View {
         let shape = RoundedRectangle(cornerRadius: banner.action == nil ? 9 : 12, style: .continuous)
         return HStack(spacing: 5) {
+            if banner.recording { RecordDot().padding(.trailing, 4) }
             Text(banner.text).font(.system(size: banner.action == nil ? 12 : 13, weight: .medium))
             if let key = banner.key {
                 Text(key).font(.system(size: 12, weight: .heavy))
+            }
+            if let secondary = banner.secondary {
+                QuietAnswer(title: secondary, action: onSecondary)
+                    .padding(.leading, 6)
             }
             if let action = banner.action {
                 Button(action: onAction) {
                     Text(action)
                         .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.black)
                         .padding(.horizontal, 11)
                         .frame(height: 26)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.12)))
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Style.light))
                         .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .buttonStyle(PillPress())
-                .padding(.leading, 9)
+                .padding(.leading, banner.secondary == nil ? 9 : 2)
+                // Its time, as on a card: the ring around ✕.
+                CloseRing(deadline: banner.ends, duration: banner.seconds, frozen: nil, size: 22, action: onClose)
+                    .padding(.leading, 6)
             }
         }
         .foregroundStyle(.white)
         .lineLimit(1)
         .padding(.leading, banner.action == nil ? 10 : 14)
-        .padding(.trailing, banner.action == nil ? 10 : 5)
+        .padding(.trailing, banner.action == nil ? 10 : 7)
         .frame(height: Self.height(banner))
         .background(shape.fill(Style.paper))
         .frame(maxWidth: Self.widest)
         .shadow(color: .black.opacity(0.4), radius: 12, y: 5)
+    }
+}
+
+/// The quiet answer of a line, before its light one: a dim word, no box, the light under the pointer. For the answer that
+/// closes a question for good ("Never"), there to be found, not to be pressed by mistake.
+private struct QuietAnswer: View {
+    let title: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(hovering ? Color.white : Style.dim)
+                .padding(.horizontal, 8)
+                .frame(height: 26)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(hovering ? 0.13 : 0)))
+                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .animation(Style.fade, value: hovering)
+        }
+        .buttonStyle(PillPress())
+        .onHover { hovering = $0 }
     }
 }
 
@@ -1392,5 +1478,116 @@ struct PillPress: ButtonStyle {
                 .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
                 .onHover { hovering = $0 }
         }
+    }
+}
+
+/// A switch in a card, drawn like the island's own buttons: no box, the mark and the word dim when off and white when on, the
+/// light under the pointer. The mark says the state too, and moves with it.
+private struct CardSwitch<Mark: View>: View {
+    let on: Bool
+    let word: String
+    let help: String
+    let hint: String
+    let action: () -> Void
+    @ViewBuilder let mark: (Bool) -> Mark
+    @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                mark(on)
+                    .frame(width: 17, height: 13)
+                    // On, the mark glows a little in its own green, as a lit indicator does.
+                    .shadow(color: Style.on.opacity(on ? 0.7 : 0), radius: 5)
+                Text(word)
+                    .font(.system(size: 13, weight: .medium))
+                    .fixedSize()
+            }
+            .foregroundStyle(on ? Style.on : Style.dim)
+            .padding(.horizontal, 8)
+            .frame(height: 30)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(.white.opacity(hovering ? 0.13 : 0))
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .animation(reduceMotion ? Style.fade : Style.slide, value: on)
+            .animation(Style.fade, value: hovering)
+        }
+        .buttonStyle(PillPress())
+        .onHover { hovering = $0 }
+        .help(help)
+        .accessibilityLabel(word)
+        .accessibilityValue(on ? String(localized: "On") : String(localized: "Off"))
+        .accessibilityHint(hint)
+        .accessibilityAddTraits(.isToggle)
+    }
+}
+
+/// A slide in four viewfinder corners, in the colour around it. Drawn, so it moves: off, the corners stand back and the slide
+/// is faint; on, they close on it.
+struct SlidesMark: View {
+    let on: Bool
+
+    var body: some View {
+        GeometryReader { geometry in
+            let size = geometry.size
+            ZStack {
+                RoundedRectangle(cornerRadius: 1.2, style: .continuous)
+                    .opacity(on ? 1 : 0.45)
+                    .frame(width: size.width * 0.5, height: size.height * 0.42)
+                Corners()
+                    .stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                    .scaleEffect(on ? 1 : 1.14)
+            }
+            .frame(width: size.width, height: size.height)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private struct Corners: Shape {
+        func path(in rect: CGRect) -> Path {
+            let arm = min(rect.width, rect.height) * 0.3
+            var path = Path()
+            for (x, y, dx, dy) in [(rect.minX, rect.minY, 1.0, 1.0), (rect.maxX, rect.minY, -1.0, 1.0),
+                                   (rect.minX, rect.maxY, 1.0, -1.0), (rect.maxX, rect.maxY, -1.0, -1.0)] {
+                path.move(to: CGPoint(x: x, y: y + dy * arm))
+                path.addLine(to: CGPoint(x: x, y: y))
+                path.addLine(to: CGPoint(x: x + dx * arm, y: y))
+            }
+            return path
+        }
+    }
+}
+
+/// The mark of the app a call is in, from `CallMarks`, scaled to the frame it is given: a vector, sharp on every screen.
+struct CallMark: Shape {
+    private let segments: [SVGPath.Segment]
+
+    init?(_ name: String) {
+        guard let segments = Self.parsed[name] else { return nil }
+        self.segments = segments
+    }
+
+    /// Every mark read once, the first time one is drawn.
+    private static let parsed: [String: [SVGPath.Segment]] = CallMarks.names.reduce(into: [:]) { marks, name in
+        marks[name] = CallMarks.path(for: name).flatMap(SVGPath.parse)
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let scale = min(rect.width, rect.height) / CallMarks.size
+        let dx = rect.midX - CallMarks.size * scale / 2, dy = rect.midY - CallMarks.size * scale / 2
+        func point(_ p: SVGPath.Point) -> CGPoint { CGPoint(x: dx + p.x * scale, y: dy + p.y * scale) }
+        var path = Path()
+        for segment in segments {
+            switch segment {
+            case .move(let p): path.move(to: point(p))
+            case .line(let p): path.addLine(to: point(p))
+            case .curve(let c1, let c2, let p): path.addCurve(to: point(p), control1: point(c1), control2: point(c2))
+            case .close: path.closeSubpath()
+            }
+        }
+        return path
     }
 }

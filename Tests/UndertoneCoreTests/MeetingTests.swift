@@ -174,8 +174,11 @@ import Testing
     }
 
     @Test func aBrowserIsNotCalledACall() {
-        #expect(CallApps.offerTitle(CallApps.app(for: "us.zoom.xos")!) == "Call on Zoom")
-        #expect(CallApps.offerTitle(CallApps.app(for: "com.google.Chrome.helper")!) == "Mic on in Chrome")
+        #expect(CallApps.offerTitle(CallApps.app(for: "us.zoom.xos")!, sure: true) == "Call on Zoom")
+        #expect(CallApps.offerTitle(CallApps.app(for: "com.google.Chrome.helper")!, sure: false) == "Mic on in Chrome")
+        // A browser seen on a Meet call is the call: Meet.
+        #expect(CallApps.offerTitle(CallApps.app(for: "com.google.Chrome.helper")!, sure: true) == "Call on Meet")
+        #expect(CallApps.offerLine(CallApps.app(for: "com.google.Chrome.helper")!, sure: true) == "Take notes of it on this Mac?")
         #expect(CallApps.app(for: "com.apple.WebKit.GPU")?.bundleID == "com.apple.Safari")
     }
 }
