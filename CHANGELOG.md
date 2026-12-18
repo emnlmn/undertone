@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.0 · December 18, 2026
+## 0.4.3 · December 18, 2026
 
 - **Text Preview.** While you dictate, what you say appears above the cursor, so you can see it is understood before it is typed. You can turn it off in Settings, under Dictation.
 

@@ -170,26 +170,58 @@ final class CaretLine {
         if panel.frame != frame { panel.setFrame(frame, display: true) }
     }
 
-    /// The end of what was said, about two lines' worth, cut at a word: older words have already been seen. The cut is taken from
-    /// the closed sentences first, so the dim part stays whole.
-    static func tail(settled: String, open: String, limit: Int = 116) -> (String, String) {
+    /// The end of what was said, as much as fits in two lines, cut at a word: older words have already been seen, and "…" says
+    /// some were. The end is never cut. The cut is taken from the closed sentences first, so the dim part stays whole while it can.
+    static func tail(settled: String, open: String) -> (String, String) {
         let joiner = settled.isEmpty || open.isEmpty ? "" : " "
-        let total = settled.count + joiner.count + open.count
-        guard total > limit else { return (settled + joiner, open) }
-        var cut = total - limit
-        var settled = settled + joiner
-        var open = open
-        if cut >= settled.count {
-            cut -= settled.count
-            settled = ""
-            open = String(open.dropFirst(cut))
-            open = "…" + open.drop { !$0.isWhitespace }.trimmingCharacters(in: .whitespaces)
-        } else {
-            settled = String(settled.dropFirst(cut))
-            settled = "…" + String(settled.drop { !$0.isWhitespace }.drop { $0.isWhitespace })
+        let settled = settled + joiner
+        guard !fits(settled + open) else { return (settled, open) }
+        // Words, each with the part it belongs to; each with the space before it.
+        var words: [(text: String, open: Bool)] = []
+        for (part, isOpen) in [(settled, false), (open, true)] {
+            var word = ""
+            for character in part {
+                if character.isWhitespace, !word.isEmpty, !word.last!.isWhitespace { words.append((word, isOpen)); word = "" }
+                word.append(character)
+            }
+            if !word.isEmpty { words.append((word, isOpen)) }
         }
-        return (settled, open)
+        var first = 1
+        while first < words.count {
+            let kept = words[first...]
+            let settledPart = kept.filter { !$0.open }.map(\.text).joined()
+            let openPart = kept.filter(\.open).map(\.text).joined()
+            let candidate = settledPart.isEmpty ? ("", "…" + openPart.trimmingLeadingSpace) : ("…" + settledPart.trimmingLeadingSpace, openPart)
+            if fits(candidate.0 + candidate.1) { return candidate }
+            first += 1
+        }
+        let last = words.last ?? ("", true)
+        return last.open ? ("", "…" + last.text.trimmingLeadingSpace) : ("…" + last.text.trimmingLeadingSpace, "")
     }
+
+    /// Whether the text takes at most two lines on the paper, measured in the line's own font. A few points narrower than the line,
+    /// so SwiftUI, which wraps by its own rules, never needs a third and cuts the end.
+    private static func fits(_ text: String) -> Bool {
+        measure(text) <= twoLines
+    }
+
+    private static let font = NSFont.systemFont(ofSize: CaretLineView.fontSize)
+    private static let twoLines = measure("A\nA") + 1
+
+    private static func measure(_ text: String) -> CGFloat {
+        let style = NSMutableParagraphStyle()
+        style.lineSpacing = CaretLineView.lineSpacing
+        style.lineBreakMode = .byWordWrapping
+        let string = NSAttributedString(string: text, attributes: [.font: font, .paragraphStyle: style])
+        return string.boundingRect(
+            with: NSSize(width: CaretLineView.textWidth - 8, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading]
+        ).height.rounded(.up)
+    }
+}
+
+private extension String {
+    var trimmingLeadingSpace: String { String(drop { $0.isWhitespace }) }
 }
 
 // MARK: The panel
@@ -223,14 +255,18 @@ private final class CaretPanel: NSPanel {
 
 // MARK: The view
 
-private struct CaretLineView: View {
+struct CaretLineView: View {
     /// The longest line: about 50 characters at 13 pt.
     static let widest: CGFloat = 360
-    /// Two lines and their padding.
-    static let tallest: CGFloat = 52
+    /// Three lines and their padding: two are measured to fit, the third is room for SwiftUI wrapping otherwise.
+    static let tallest: CGFloat = 70
     /// From the caret's line to the paper.
     static let lift: CGFloat = 6
     static let padding = CGSize(width: 11, height: 7)
+    static let fontSize: CGFloat = 13
+    static let lineSpacing: CGFloat = 1
+    /// The room for the words inside the paper.
+    static let textWidth = widest - 2 * padding.width
     /// Room around the paper for its shadow.
     static let room: CGFloat = 24
     static let canvas = CGSize(width: widest + 2 * room, height: tallest + 2 * room)
@@ -258,9 +294,11 @@ private struct CaretLineView: View {
 
     private var paper: some View {
         (Text(model.settled).foregroundStyle(.white) + Text(model.open).foregroundStyle(Style.dim))
-            .font(.system(size: 13))
-            .lineLimit(2)
-            .lineSpacing(1)
+            .font(.system(size: Self.fontSize))
+            .lineSpacing(Self.lineSpacing)
+            // Two lines are measured to fit (CaretLine.tail); a third, if SwiftUI wraps otherwise, shows instead of cutting the end.
+            .lineLimit(3)
+            .truncationMode(.head)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             .contentTransition(.opacity)
