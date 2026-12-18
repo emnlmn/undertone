@@ -37,6 +37,24 @@ import Testing
         #expect(History.load(from: url) == h)
     }
 
+    @Test func savedWithItsVersion() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("undertone-\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try History().save(to: url)
+        let json = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]
+        #expect(json?["version"] as? Int == 1)
+        #expect((json?["entries"] as? [Any])?.isEmpty == true)
+    }
+
+    @Test func readsTheBareArrayOfBeforeVersionOne() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("undertone-\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let old = #"[{"date":"2023-11-14T22:13:20Z","text":"Ciao","seconds":2.5,"app":"Slack"}]"#
+        try Data(old.utf8).write(to: url)
+        let h = History.load(from: url)
+        #expect(h.entries == [Dictation(date: Date(timeIntervalSince1970: 1_700_000_000), text: "Ciao", seconds: 2.5, app: "Slack")])
+    }
+
     @Test func aMissingFileIsAnEmptyHistory() {
         #expect(History.load(from: URL(fileURLWithPath: "/nonexistent/undertone.json")).entries.isEmpty)
     }

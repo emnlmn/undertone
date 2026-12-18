@@ -20,9 +20,17 @@ public struct Dictation: Codable, Equatable, Sendable {
     }
 }
 
-/// Every dictation kept on this Mac, newest first, at most `limit`. Stored as one JSON file.
+/// Every dictation kept on this Mac, newest first, at most `limit`. Stored as one JSON file:
+/// `{"version": 1, "entries": [...]}`. Before version 1 the file was the bare array of entries, which is still read.
 public struct History: Sendable, Equatable {
     public static let defaultLimit = 1000
+    /// The version of the file's layout, for a program that imports it: raised when what it reads changes.
+    public static let version = 1
+
+    private struct File: Codable {
+        var version: Int
+        var entries: [Dictation]
+    }
 
     public private(set) var entries: [Dictation]
     public let limit: Int
@@ -37,17 +45,17 @@ public struct History: Sendable, Equatable {
         if entries.count > limit { entries.removeLast(entries.count - limit) }
     }
 
-    /// The history at `url`; empty when the file is missing or cannot be read.
+    /// The history at `url`, in either layout; empty when the file is missing or cannot be read.
     public static func load(from url: URL, limit: Int = History.defaultLimit) -> History {
-        guard let data = try? Data(contentsOf: url),
-              let entries = try? decoder.decode([Dictation].self, from: data)
-        else { return History(limit: limit) }
-        return History(entries: entries, limit: limit)
+        guard let data = try? Data(contentsOf: url) else { return History(limit: limit) }
+        if let file = try? decoder.decode(File.self, from: data) { return History(entries: file.entries, limit: limit) }
+        if let entries = try? decoder.decode([Dictation].self, from: data) { return History(entries: entries, limit: limit) }
+        return History(limit: limit)
     }
 
     public func save(to url: URL) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try encoder.encode(entries).write(to: url, options: .atomic)
+        try encoder.encode(File(version: Self.version, entries: entries)).write(to: url, options: .atomic)
     }
 
     private static let decoder: JSONDecoder = {

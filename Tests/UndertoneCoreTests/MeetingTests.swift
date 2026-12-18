@@ -154,7 +154,7 @@ import Testing
     @Test func headerWhileRecording() {
         let rome = TimeZone(identifier: "Europe/Rome")!
         let header = MeetingTranscript.Header(started: Date(timeIntervalSince1970: 1_766_046_424), ended: nil, timeZone: rome)
-        #expect(header.yaml == "---\nstatus: recording\nstarted: 2025-12-18T09:27:04+01:00\n---\n")
+        #expect(header.yaml == "---\nformat: 1\nstatus: recording\nstarted: 2025-12-18T09:27:04+01:00\n---\n")
     }
 
     @Test func headerOnceEnded() {
@@ -164,6 +164,7 @@ import Testing
         )
         #expect(header.yaml == """
         ---
+        format: 1
         status: ended
         started: 2025-12-18T03:27:04-05:00
         ended: 2025-12-18T04:14:31-05:00
@@ -180,7 +181,7 @@ import Testing
             started: Date(timeIntervalSince1970: 0), ended: nil, timeZone: TimeZone(identifier: "UTC")!
         )
         #expect(t.markdown(title: "Standup", header: header)
-            == "---\nstatus: recording\nstarted: 1970-01-01T00:00:00Z\n---\n\n# Standup\n\n**You** · 0:05\nHi.\n")
+            == "---\nformat: 1\nstatus: recording\nstarted: 1970-01-01T00:00:00Z\n---\n\n# Standup\n\n**You** · 0:05\nHi.\n")
     }
 
     @Test func clock() {

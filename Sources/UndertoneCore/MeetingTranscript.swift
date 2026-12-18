@@ -202,12 +202,15 @@ public struct MeetingTranscript: Sendable, Equatable {
             self.timeZone = timeZone
         }
 
-        /// `status: recording` or `status: ended`, the times in ISO 8601 with their offset, the duration in whole seconds.
+        /// The version of the note's layout, for a program that imports notes: raised when what it reads changes.
+        public static let format = 1
+
+        /// `format`, `status: recording` or `status: ended`, the times in ISO 8601 with their offset, the duration in whole seconds.
         public var yaml: String {
             let f = ISO8601DateFormatter()
             f.timeZone = timeZone
             f.formatOptions = [.withInternetDateTime]
-            var out = "---\n"
+            var out = "---\nformat: \(Self.format)\n"
             out += "status: \(ended == nil ? "recording" : "ended")\n"
             out += "started: \(f.string(from: started))\n"
             if let ended {
