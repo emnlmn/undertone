@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0 · December 18, 2026
+
+- **Text Preview.** While you dictate, what you say appears above the cursor, so you can see it is understood before it is typed. You can turn it off in Settings, under Dictation.
+
 ## 0.4.2 · December 18, 2026
 
 - **Versioned files.** Notes and history now state the version of their format, so tools that import them know what they read. Notes start with `format: 1`; the history file is now `{"version": 1, "entries": [...]}`. If you import the history, read `entries`. Histories saved before keep working.
