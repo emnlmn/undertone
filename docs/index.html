@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Undertone: dictation and meeting notes that stay on your Mac</title>
+<meta name="description" content="Dictate in any app and take notes in your calls, with who said what and the slides they shared. Free, open source, all on your Mac.">
+<meta name="theme-color" content="#050505">
+<meta property="og:title" content="Undertone">
+<meta property="og:description" content="Dictate in any app and take notes in every call. Nothing you say leaves your Mac.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect y='7' width='32' height='18' rx='9' fill='%23050505'/%3E%3Cpath d='M11 14v4M16 11.500v9M21 14v4' stroke='%23fff' stroke-width='2.400' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+:root { color-scheme: dark; --paper: #050505; --light: #EDEBE3; --dim: rgba(255, 255, 255, .64); --side: max(20px, 5vw); }
+* { box-sizing: border-box; min-width: 0; }
+html { scroll-behavior: smooth; background: var(--paper); }
+body { margin: 0; background: var(--paper); color: #fff; font: 17px/1.5 -apple-system, "SF Pro Text", Inter, system-ui, sans-serif; overflow-x: clip; -webkit-font-smoothing: antialiased; }
+h1, h2 { margin: 0; font-family: -apple-system, "SF Pro Display", Inter, system-ui, sans-serif; font-weight: 600; letter-spacing: -.035em; line-height: 1.02; text-wrap: balance; }
+h1 { font-size: clamp(44px, 6.2vw, 92px); }
+h2 { font-size: clamp(34px, 4.6vw, 64px); }
+p { margin: 0; text-wrap: pretty; }
+a { color: inherit; }
+button { font: inherit; border: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+canvas { display: block; }
+.pill { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 24px; border-radius: 24px; font-size: 16px; font-weight: 600; text-decoration: none; background: rgba(255, 255, 255, .12); color: #fff; transition: background .15s ease-out; }
+.pill:hover { background: rgba(255, 255, 255, .2); }
+.pill.main { background: var(--light); color: #000; }
+.pill.main:hover { background: #fff; }
+header { position: absolute; inset: 0 0 auto; z-index: 2; display: flex; align-items: center; gap: 24px; padding: 20px var(--side); font-size: 15px; font-weight: 500; }
+header .name { display: flex; align-items: center; gap: 10px; font-weight: 600; margin-right: auto; }
+header a, header button { min-height: 44px; display: inline-flex; align-items: center; text-decoration: none; background: none; color: var(--dim); padding: 0; }
+header a:hover, header button:hover { color: #fff; }
+
+#voice { position: relative; min-height: 100svh; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: center; gap: 24px; padding: 72px var(--side) 28px; }
+#voice .words { display: flex; flex-direction: column; align-items: flex-start; gap: 26px; z-index: 1; }
+#voice .words p { max-width: 25em; font-size: clamp(18px, 1.5vw, 21px); color: var(--dim); }
+.row { display: flex; flex-wrap: wrap; gap: 10px; }
+.stage { display: flex; flex-direction: column; align-items: center; }
+#body { width: min(100%, 66svh, 860px); aspect-ratio: 1; cursor: grab; touch-action: pan-y; }
+#body:active { cursor: grabbing; }
+#hold { min-width: 230px; margin-top: 4px; touch-action: none; user-select: none; -webkit-user-select: none; }
+#hold[aria-pressed=true] { background: var(--light); color: #000; }
+#note { min-height: 3em; margin-top: 14px; max-width: 32em; text-align: center; font-size: 14px; color: var(--dim); }
+
+#dictate { background: var(--light); color: #0b0b0a; padding: 0 var(--side) clamp(72px, 9vw, 130px); }
+.island { width: 172px; height: 44px; margin: 0 auto; border-radius: 0 0 16px 16px; background: var(--paper); color: #fff; display: flex; align-items: center; justify-content: center; gap: 9px; font-size: 15px; font-weight: 500; }
+.bars { display: flex; align-items: center; gap: 3px; height: 20px; }
+.bars i { width: 3px; height: 100%; border-radius: 2px; background: #fff; transform: scaleY(.2); }
+#dictate[data-on] .bars i { animation: talk .7s ease-in-out infinite alternate; }
+#dictate:not([data-on]) .bars, #dictate[data-on] .done { display: none; }
+.bars i:nth-child(2) { animation-delay: -.5s !important; } .bars i:nth-child(3) { animation-delay: -.2s !important; }
+.bars i:nth-child(4) { animation-delay: -.62s !important; } .bars i:nth-child(5) { animation-delay: -.35s !important; }
+@keyframes talk { to { transform: scaleY(1); } }
+.typed { margin: clamp(56px, 8vw, 110px) auto 0; max-width: 1080px; min-height: 3.3em; font: 600 clamp(34px, 4.7vw, 66px)/1.08 -apple-system, "SF Pro Display", Inter, system-ui, sans-serif; letter-spacing: -.035em; text-align: center; text-wrap: balance; white-space: pre-line; }
+.typed::after { content: ""; display: inline-block; width: .06em; height: .92em; margin-left: .06em; vertical-align: -.1em; background: #0b0b0a; }
+#dictate[data-on] .typed::after { opacity: 0; }
+.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px clamp(24px, 4vw, 64px); max-width: 1080px; margin: clamp(48px, 6vw, 88px) auto 0; }
+.three strong { display: block; font-size: 20px; letter-spacing: -.015em; }
+.three span { color: rgba(0, 0, 0, .68); }
+
+#calls { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: clamp(40px, 7vw, 110px); align-items: center; padding: clamp(88px, 11vw, 170px) var(--side); }
+#calls .words { display: flex; flex-direction: column; gap: 22px; align-items: flex-start; }
+#calls .words p { max-width: 30em; color: var(--dim); font-size: 18px; }
+#talk { list-style: none; margin: 0; padding: 0; display: grid; gap: 18px; }
+#talk li { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 20px; align-items: center; }
+#talk canvas { width: 104px; height: 104px; }
+#talk b { display: block; font-size: 15px; font-weight: 600; }
+#talk span { font-size: 19px; line-height: 1.4; color: var(--dim); transition: color .3s ease-out; }
+#talk li[data-on] span { color: #fff; }
+
+#notes { background: var(--light); color: #0b0b0a; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: clamp(40px, 7vw, 110px); align-items: center; padding: clamp(72px, 9vw, 140px) var(--side); }
+#notes .words { display: flex; flex-direction: column; gap: 22px; }
+#notes .words p { max-width: 30em; font-size: 18px; color: rgba(0, 0, 0, .68); }
+#page { margin: 0; padding: clamp(22px, 2.6vw, 38px); border-radius: 16px; background: #fff; display: grid; gap: 20px; box-shadow: 0 6px 16px rgba(0, 0, 0, .12); }
+#page figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; font-size: 15px; color: rgba(0, 0, 0, .62); }
+#page figcaption b { color: #0b0b0a; }
+#page p b { display: block; font-size: 14px; }
+#page p span { font-size: 18px; line-height: 1.4; }
+.slides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.slide { aspect-ratio: 16 / 10; padding: 7%; border-radius: 8px; background: var(--light); display: flex; flex-direction: column; gap: 8%; }
+.slide.dark { background: var(--paper); color: #fff; }
+.slide strong { font-size: clamp(13px, 1.2vw, 17px); line-height: 1.2; letter-spacing: -.01em; }
+.slide u { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .4); }
+.chart { flex: 1; display: flex; align-items: flex-end; gap: 7%; }
+.chart i { flex: 1; border-radius: 3px 3px 0 0; background: #0b0b0a; }
+
+#all { padding: clamp(80px, 10vw, 150px) var(--side) clamp(40px, 5vw, 70px); }
+.lists { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 56px clamp(40px, 7vw, 110px); margin-top: clamp(40px, 5vw, 72px); }
+.lists h3 { margin: 0 0 24px; font-size: 24px; line-height: 1.2; letter-spacing: -.02em; font-weight: 600; }
+.lists dl { margin: 0; display: grid; gap: 22px; }
+.lists dt { font-weight: 600; } .lists dt + dd { margin: -20px 0 0; max-width: 32em; color: var(--dim); }
+
+#get { padding: clamp(72px, 8vw, 120px) var(--side) clamp(72px, 9vw, 130px); display: flex; flex-direction: column; align-items: center; gap: 24px; text-align: center; }
+#get p { max-width: 34em; color: var(--dim); }
+#get .small { font-size: 14px; max-width: 42em; }
+footer { display: flex; flex-wrap: wrap; gap: 8px 24px; padding: 24px var(--side) 32px; font-size: 14px; color: var(--dim); }
+footer a { text-decoration: none; } footer a:hover { color: #fff; }
+footer span { margin-right: auto; }
+
+@media (max-width: 820px) {
+  #voice { grid-template-columns: minmax(0, 1fr); padding-top: 100px; gap: 8px; min-height: 0; }
+  #calls, #notes, .lists, .three { grid-template-columns: minmax(0, 1fr); }
+  #talk li { grid-template-columns: 80px minmax(0, 1fr); gap: 14px; }
+  #talk canvas { width: 80px; height: 80px; }
+  #talk span { font-size: 17px; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .bars i { animation: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <span class="name"><svg width="34" height="20" viewBox="0 0 34 20" aria-hidden="true"><rect width="34" height="20" rx="10" fill="#fff"/><path d="M12 8v4M17 5.500v9M22 8v4" stroke="#050505" stroke-width="2.600" stroke-linecap="round"/></svg>Undertone</span>
+  <a href="#all" data-t="features">Features</a>
+  <a href="https://github.com/emnlmn/undertone">GitHub</a>
+  <button type="button" id="language" lang="it">Italiano</button>
+</header>
+
+<main>
+<section id="voice">
+  <div class="words">
+    <h1 data-t="title">Your voice takes shape</h1>
+    <p data-t="lead">Undertone types what you say in any app and takes notes on your calls, with who said what and the slides they shared. All on your Mac.</p>
+    <div class="row">
+      <a class="pill main" href="https://github.com/emnlmn/undertone/releases/latest" data-t="download">Download for Mac</a>
+    </div>
+  </div>
+  <div class="stage">
+    <canvas id="body" role="img" aria-label="A form engraved with fine threads of light, made from a voice"></canvas>
+    <button type="button" class="pill" id="hold" aria-pressed="false" data-t="hold">Hold and speak</button>
+    <p id="note" role="status" data-t="note">See what yours looks like. Audio stays on this page and isn’t recorded.</p>
+  </div>
+</section>
+
+<section id="dictate">
+  <div class="island" aria-hidden="true"><span class="bars"><i></i><i></i><i></i><i></i><i></i></span><span class="done" data-t="count">✓ 11 words</span></div>
+  <h2 class="typed" id="typed" data-t="typed">Hold fn, speak, let go.
+Your text appears at your cursor.</h2>
+  <div class="three">
+    <p><strong data-t="a1">Ready in 0.2 seconds</strong><span data-t="a2">From key release to text, measured on an M1 Max.</span></p>
+    <p><strong data-t="b1">25 languages</strong><span data-t="b2">Detected automatically. You can switch languages between sentences.</span></p>
+    <p><strong data-t="c1">In every app</strong><span data-t="c2">Mail, Slack, the terminal, or an AI chat. Anywhere you can type.</span></p>
+  </div>
+</section>
+
+<section id="calls">
+  <div class="words">
+    <h2 data-t="calls">It knows who said what</h2>
+    <p data-t="calls1">Undertone takes notes on your calls, with no bot joining. It tells voices apart and, once you name one, recognizes it next time.</p>
+    <p data-t="calls2">Each shape here stands for a voice. In the app, it’s drawn from the voiceprint’s 192 numbers: same voice, same shape.</p>
+  </div>
+  <ul id="talk">
+    <li><canvas aria-hidden="true"></canvas><div><b data-t="you">You</b><span data-t="s1">Can we move the review to Thursday?</span></div></li>
+    <li><canvas aria-hidden="true"></canvas><div><b>Sara</b><span data-t="s2">Thursday works, but after three.</span></div></li>
+    <li><canvas aria-hidden="true"></canvas><div><b>Marco</b><span data-t="s3">Then I’ll send the numbers the day before.</span></div></li>
+  </ul>
+</section>
+
+<section id="notes">
+  <div class="words">
+    <h2 data-t="notes">What they share, saved in your notes</h2>
+    <p data-t="notes1">When someone shares their screen on a call, Undertone saves an image of each slide the moment it’s shown. The text on it is searchable, and participants’ faces are never captured.</p>
+    <p data-t="notes2">Each note is a Markdown file on your Mac, ready for Obsidian, Notion or your own AI.</p>
+  </div>
+  <figure id="page" aria-label="A note from a call, with a shared slide in it">
+    <figcaption><b data-t="n0">Quarterly review</b><span data-t="n00">32 minutes, 3 voices, 2 slides</span></figcaption>
+    <p><b>Sara</b><span data-t="n1">Here’s how the second quarter went.</span></p>
+    <div class="slides" aria-hidden="true">
+      <div class="slide"><strong data-t="n2">Second quarter</strong><div class="chart"><i style="height: 38%"></i><i style="height: 52%"></i><i style="height: 47%"></i><i style="height: 71%"></i><i style="height: 88%"></i></div></div>
+      <div class="slide dark"><strong data-t="n3">Next steps</strong><u style="width: 82%"></u><u style="width: 64%"></u><u style="width: 73%"></u></div>
+    </div>
+    <p><b>Marco</b><span data-t="n4">Good, the last month was the best.</span></p>
+    <p><b data-t="you">You</b><span data-t="n5">Let’s write to the team today.</span></p>
+  </figure>
+</section>
+
+<section id="all">
+  <h2 data-t="all">Everything it does</h2>
+  <div class="lists">
+    <div>
+      <h3 data-t="d0">When you dictate</h3>
+      <dl>
+        <dt data-t="d1">Hands-free</dt><dd data-t="d1b">Press fn twice and keep talking. Press it again to finish.</dd>
+        <dt data-t="d2">Clean text</dt><dd data-t="d2b">Adds punctuation and capitals, and removes “uh” and repeated words.</dd>
+        <dt data-t="d3">Smart Cleanup</dt><dd data-t="d3b">Turns “At five, sorry, at six” into “at six”, and spoken lists into lists. Needs Apple Intelligence.</dd>
+        <dt data-t="d4">Vocabulary</dt><dd data-t="d4b">Names and technical terms, spelled the way you want.</dd>
+        <dt data-t="d5">History</dt><dd data-t="d5b">Every dictation stays on your Mac. Find and copy it again.</dd>
+      </dl>
+    </div>
+    <div>
+      <h3 data-t="m0">When you’re on a call</h3>
+      <dl>
+        <dt data-t="m1">Detects calls</dt><dd data-t="m1b">Offers to take notes on Zoom, Teams, Meet, FaceTime, Slack, and more. You decide.</dd>
+        <dt data-t="m2">Starts on its own</dt><dd data-t="m2b">Only in the apps you choose. When the call ends, the note is saved.</dd>
+        <dt data-t="m3">Both sides</dt><dd data-t="m3b">Transcribes you and everyone else, live. No one extra joins.</dd>
+        <dt data-t="m4">Up to 8 voices</dt><dd data-t="m4b">Tells people on the call apart and recognizes the ones you’ve named.</dd>
+        <dt data-t="m5">Shared screens</dt><dd data-t="m5b">Saves slides, documents, and code as images in the note. Turn this on in Settings.</dd>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<section id="get">
+  <h2 data-t="get">It all stays on your Mac</h2>
+  <p data-t="get1">No cloud, no account, no subscription. Undertone is free and open source, and works offline once its model is downloaded.</p>
+  <a class="pill main" href="https://github.com/emnlmn/undertone/releases/latest" data-t="download">Download for Mac</a>
+  <p class="small" data-t="get2">For Macs with Apple silicon and macOS 14 or later. Apple hasn’t notarized it yet. The first time, open System Settings › Privacy &amp; Security and click Open Anyway.</p>
+</section>
+</main>
+
+<footer><span data-t="license">MIT license</span><a href="https://github.com/emnlmn/undertone">GitHub</a><a href="https://github.com/emnlmn/undertone/releases" data-t="releases">Releases</a></footer>
+
+<script>
+{
+const $ = (s) => document.querySelector(s), still = matchMedia('(prefers-reduced-motion: reduce)');
+
+// ---- The words. English is in the page; what a script says is here in both languages.
+const said = {
+  en: { listening: 'Listening', ready: 'Now hold and speak.', more: 'Hold a little longer and keep talking.', done: 'This is a sketch of how your voice sounds. In the app, it comes from your voiceprint.', none: 'Didn’t catch that. Hold the button while you speak.', no: 'Without a mic, here’s a made-up voice.' },
+  it: { listening: 'Ti ascolto', ready: 'Ora tieni premuto e parla.', more: 'Tieni premuto ancora un po’ e continua a parlare.', done: 'È uno schizzo creato dal suono della tua voce. Nell’app nasce dalla tua impronta vocale.', none: 'Non ho sentito niente. Tieni premuto mentre parli.', no: 'Niente microfono: ecco una voce inventata.' },
+};
+const it = {
+  title: 'La voce prende corpo', lead: 'Undertone scrive quello che dici in qualsiasi app e prende appunti in chiamata: chi ha detto cosa e le slide condivise. Resta tutto sul tuo Mac.', features: 'Funzioni', download: 'Scarica per Mac',
+  hold: 'Tieni premuto e parla', note: 'Scopri che forma ha la tua. L’audio resta in questa pagina e non viene registrato.', count: '✓ 13 parole',
+  typed: 'Tieni premuto fn, parla e lascia.\nIl testo compare dove hai il cursore.',
+  a1: 'Compare in 0,2 secondi', a2: 'Da quando lasci il tasto a quando vedi il testo. Misurato su un M1 Max.', b1: '25 lingue', b2: 'Le riconosce in automatico. Cambi lingua tra una frase e l’altra.', c1: 'In ogni app', c2: 'Mail, Slack, il terminale, la chat con un’AI. Ovunque si possa scrivere.',
+  calls: 'Sa chi ha detto cosa', calls1: 'Undertone prende appunti durante le chiamate, senza bot tra i partecipanti. Distingue le voci: se dai loro un nome, la volta dopo le riconosce.', calls2: 'Qui ogni forma rappresenta una voce. Nell’app nasce dai 192 numeri dell’impronta vocale: stessa voce, stessa forma.',
+  you: 'Tu', s1: 'Spostiamo la revisione a giovedì?', s2: 'Giovedì va bene, ma dopo le tre.', s3: 'Allora vi mando i numeri il giorno prima.',
+  notes: 'Quello che condividono resta nelle tue note', notes1: 'Quando qualcuno condivide lo schermo in chiamata, Undertone salva un’immagine di ogni slide appena viene mostrata. Puoi cercare anche nel testo delle slide e i volti dei partecipanti non vengono mai inclusi.', notes2: 'Ogni nota è un file Markdown sul tuo Mac, pronto per Obsidian, Notion o la tua AI.',
+  n0: 'Revisione trimestrale', n00: '32 minuti, 3 voci, 2 slide', n1: 'Qui vedete com’è andato il secondo trimestre.', n2: 'Secondo trimestre', n3: 'Prossimi passi', n4: 'Bene, l’ultimo mese è stato il migliore.', n5: 'Scriviamo oggi stesso al team.',
+  all: 'Tutto quello che fa', d0: 'Quando detti', d1: 'A mani libere', d1b: 'Premi fn due volte e parla pure. Premilo di nuovo per finire.', d2: 'Testo pulito', d2b: 'Mette punteggiatura e maiuscole, toglie gli “ehm” e le ripetizioni.', d3: 'Revisione smart', d3b: '“Alle cinque, anzi, alle sei” diventa “alle sei”, e un elenco detto a voce diventa una lista. Serve Apple Intelligence.', d4: 'Vocabolario', d4b: 'Nomi e termini tecnici, scritti come vuoi tu.', d5: 'Cronologia', d5b: 'Ogni dettatura resta sul tuo Mac: la ritrovi e la copi.',
+  m0: 'Quando sei in chiamata', m1: 'Si accorge della chiamata', m1b: 'Su Zoom, Teams, Meet, FaceTime, Slack e altre app ti chiede se vuoi prendere appunti.', m2: 'Parte da solo', m2b: 'Solo nelle app che scegli. A fine chiamata la nota è già salvata.', m3: 'Tutta la conversazione', m3b: 'Trascrive te e gli altri in diretta, senza nessuno in più nella chiamata.', m4: 'Fino a 8 voci', m4b: 'Distingue le persone in chiamata e riconosce quelle a cui hai dato un nome.', m5: 'Schermi condivisi', m5b: 'Salva slide, documenti e codice come immagini nella nota. Si attiva nelle Impostazioni.',
+  get: 'Resta tutto sul tuo Mac', get1: 'Niente cloud, account o abbonamento. Undertone è gratuito e open source. Una volta scaricato il modello, funziona anche senza internet.', get2: 'Per Mac con chip Apple e macOS 14 o successivi. Non è ancora autenticato da Apple: la prima volta apri Impostazioni di Sistema › Privacy e sicurezza e scegli Apri comunque.',
+  license: 'Licenza MIT', releases: 'Versioni',
+};
+const en = {}; document.querySelectorAll('[data-t]').forEach((e) => { en[e.dataset.t] = e.textContent; });
+let lang = 'en', noteKey = null;
+const speak = (to) => {
+  lang = to; document.documentElement.lang = to;
+  document.querySelectorAll('[data-t]').forEach((e) => { e.textContent = (to === 'it' ? it : en)[e.dataset.t]; });
+  const b = $('#language'); b.textContent = to === 'it' ? 'English' : 'Italiano'; b.lang = to === 'it' ? 'en' : 'it';
+  if (noteKey) $('#note').textContent = said[to][noteKey];
+};
+const tell = (key) => { noteKey = key; $('#note').textContent = said[lang][key]; };
+$('#language').onclick = () => { speak(lang === 'it' ? 'en' : 'it'); try { localStorage.lang = lang; } catch {} };
+let chosen; try { chosen = localStorage.lang; } catch {}
+if ((chosen || navigator.language).startsWith('it')) speak('it');
+
+// ---- A voice as a body: the same sculpture as the app's (Sources/Undertone/Sculpture.swift).
+const SIZE = 192;
+const places = Array.from({ length: SIZE }, (_, i) => { const y = 1 - 2 * (i + .5) / SIZE, r = Math.sqrt(1 - y * y), a = i * Math.PI * (3 - Math.sqrt(5)); return [r * Math.cos(a), y, r * Math.sin(a)]; });
+const madeUp = (seed) => { let a = seed * 7919 + 13; const r = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; return places.map(() => Math.sqrt(-2 * Math.log(r() + 1e-9)) * Math.cos(6.2832 * r())); };
+const sculptor = (() => {
+  const canvas = document.createElement('canvas'), gl = canvas.getContext('webgl2', { antialias: true, alpha: true });
+  if (!gl) return null;
+  const columns = innerWidth < 820 ? 150 : 240, rows = columns * .75 | 0;
+  const vertex = `#version 300 es
+precision highp float;
+uniform float form, time, level, spin, tilt, scale; uniform vec4 bumps[${SIZE}]; out vec3 normal; out float place, wave;
+void main() {
+  int column = gl_VertexID % ${columns + 1}, row = gl_VertexID / ${columns + 1};
+  place = float(row) / ${rows}.;
+  float down = 3.14159265 * place, around = 6.2831853 * float(column % ${columns}) / ${columns}.;
+  vec3 dir = vec3(sin(down) * cos(around), cos(down), sin(down) * sin(around)), slope = vec3(0.); float sum = 0.;
+  for (int i = 0; i < ${SIZE}; i++) { float push = bumps[i].w * exp(13. * (dot(dir, bumps[i].xyz) - 1.)); sum += push; slope += 13. * push * bumps[i].xyz; }
+  float bent = tanh(sum * .46), radius = (1. + .4 * bent) / 1.38;
+  slope = (slope - dot(slope, dir) * dir) * .4 * .46 * (1. - bent * bent) / 1.38;
+  float formed = smoothstep(0., 1., (form * 1.4 - place) / .4);
+  wave = level * sin(place * 34. - time * 7.) * smoothstep(0., .1, place) * (1. - place * .7);
+  float calm = .76 + .012 * sin(time * 1.1 + dir.x * 3.) + .01 * sin(time * .8 + dir.z * 4.);
+  vec3 p = dir * (mix(calm, radius, formed) + wave * .022) * scale, n = normalize(mix(dir, normalize(dir * radius - slope), formed));
+  float a = cos(spin), b = sin(spin), c = cos(tilt), d = sin(tilt);
+  mat3 turn = mat3(1., 0., 0., 0., c, d, 0., -d, c) * mat3(a, 0., -b, 0., 1., 0., b, 0., a);
+  p = turn * p; normal = turn * n; gl_Position = vec4(p.xy * .9, -p.z * .4, 1. - p.z * .1);
+}`, fragment = `#version 300 es
+precision highp float; in vec3 normal; in float place, wave; uniform float threads, light; out vec4 color;
+void main() {
+  vec3 n = normalize(normal);
+  float lit = max(dot(n, normalize(vec3(-.6, .62, .5))), 0.), back = max(dot(n, normalize(vec3(.85, -.5, .1))), 0.);
+  float tone = clamp(.05 + .95 * pow(lit, 1.25) + .3 * pow(back, 3.) + wave * .3, .03, 1.);
+  float x = place * threads, w = fwidth(x), wide = .05 + .36 * tone;
+  float ink = mix(1. - smoothstep(wide - w * .7, wide + w * .7, abs(fract(x) - .5)), 2. * wide, smoothstep(.45, 1., w));
+  color = vec4(mix(vec3(.0196), vec3(.93, .92, .89), ink * (.22 + .78 * tone) * light), 1.);
+}`;
+  const program = gl.createProgram();
+  for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) { const s = gl.createShader(type); gl.shaderSource(s, source); gl.compileShader(s); gl.attachShader(program, s); }
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) { console.error(gl.getProgramInfoLog(program)); return null; }
+  gl.useProgram(program); gl.enable(gl.DEPTH_TEST); gl.bindVertexArray(gl.createVertexArray());
+  const index = []; for (let j = 0; j < rows; j++) for (let i = 0; i < columns; i++) { const q = j * (columns + 1) + i, u = q + columns + 1; index.push(q, q + 1, u, q + 1, u + 1, u); }
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(index), gl.STATIC_DRAW);
+  const at = {}; for (const k of ['form', 'time', 'level', 'spin', 'tilt', 'scale', 'threads', 'light', 'bumps']) at[k] = gl.getUniformLocation(program, k);
+  const bumps = new Float32Array(SIZE * 4); places.forEach((p, i) => bumps.set(p, i * 4));
+  return (to, numbers, v) => {
+    const width = to.clientWidth, px = Math.round(width * Math.min(2, devicePixelRatio || 1)); if (!px) return;
+    if (to.width !== px) to.width = to.height = px;
+    if (canvas.width !== px) canvas.width = canvas.height = px;
+    for (let i = 0; i < SIZE; i++) bumps[i * 4 + 3] = numbers[i];
+    gl.viewport(0, 0, px, px); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.uniform4fv(at.bumps, bumps);
+    const all = { form: 1, time: 2, level: 0, spin: .4, tilt: .95, scale: 1, light: 1, threads: Math.min(3.6 * Math.sqrt(width), width / 2.7), ...v };
+    for (const k in all) gl.uniform1f(at[k], all[k]);
+    gl.drawElements(gl.TRIANGLES, index.length, gl.UNSIGNED_INT, 0);
+    const c = to.getContext('2d'); c.clearRect(0, 0, px, px); c.drawImage(canvas, 0, 0);
+  };
+})();
+
+// ---- The visitor's voice, while the button is held. The sound is measured and let go of: nothing is kept or sent.
+const mic = { on: false, level: 0, heard: 0 };
+const bands = { sum: new Float64Array(SIZE), count: 0 };
+const open = async () => {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false } });
+  const context = new AudioContext(), analyser = context.createAnalyser(); analyser.fftSize = 4096; analyser.smoothingTimeConstant = .4;
+  context.createMediaStreamSource(stream).connect(analyser); await context.resume();
+  Object.assign(mic, { stream, context, analyser, wave: new Float32Array(analyser.fftSize), tones: new Float32Array(analyser.frequencyBinCount) });
+};
+const shut = () => { mic.stream?.getTracks().forEach((t) => t.stop()); mic.context?.close(); mic.stream = mic.context = mic.analyser = null; mic.level = 0; };
+const hear = (dt) => {
+  if (!mic.analyser) return;
+  mic.analyser.getFloatTimeDomainData(mic.wave); let power = 0; for (const x of mic.wave) power += x * x;
+  const loud = 20 * Math.log10(Math.sqrt(power / mic.wave.length) + 1e-6); mic.level = Math.max(0, Math.min(1, (loud + 55) / 35));
+  if (mic.level < .25) return;
+  mic.heard += dt; mic.analyser.getFloatFrequencyData(mic.tones); bands.count++;
+  const step = mic.context.sampleRate / mic.analyser.fftSize;
+  for (let i = 0; i < SIZE; i++) { const f = 90 * (6000 / 90) ** (i / (SIZE - 1)); bands.sum[i] += Math.max(-120, mic.tones[Math.round(f / step)]); }
+  // What stands out against its neighbours is what makes a voice that voice, not how loud it is.
+  const mean = Array.from(bands.sum, (x) => x / bands.count), out = mean.map((x, i) => { const near = mean.slice(Math.max(0, i - 12), i + 13); return x - near.reduce((a, b) => a + b) / near.length; });
+  const size = Math.sqrt(out.reduce((a, b) => a + b * b, 0) / SIZE) || 1; target = out.map((x) => x / size);
+};
+
+// ---- The figure on stage.
+let shape = madeUp(3), target = shape;
+const figure = { part: 1, form: still.matches ? 1 : 0, level: 0, light: 1, spin: .4, tilt: .95, push: 0, time: 0 };
+const GOAL = 4; let held = false, pretending = false, grabbed = null, last = 0, seen = true;
+const stage = $('#body'), hold = $('#hold');
+const chatter = (t) => Math.max(0, Math.sin(t * 5.1) * .5 + Math.sin(t * 8.7 + 1) * .35 + .35);
+const frame = (ms) => {
+  waiting = 0; const now = ms / 1000, dt = Math.min(.05, now - last), calm = still.matches; last = now;
+  const ease = (from, to, over) => (calm ? to : from + (to - from) * (1 - Math.exp(-dt / over)));
+  if (held && !pretending) { hear(dt); figure.part = Math.min(1, mic.heard / GOAL); }
+  if (pretending) { mic.heard += dt; figure.part = Math.min(1, mic.heard / GOAL); if (!held && figure.part >= 1) pretending = false; }
+  const sound = pretending ? chatter(now) : held ? mic.level : 0;
+  figure.form = ease(figure.form, figure.part, .4); figure.level = ease(figure.level, calm ? 0 : sound, .09);
+  figure.light = ease(figure.light, held ? 1 : .5 + .5 * figure.part, .2);
+  const near = calm ? 1 : 1 - Math.exp(-dt / .4); shape = shape.map((x, i) => x + (target[i] - x) * near);
+  if (!calm) { figure.time += dt; figure.push *= Math.exp(-dt * 3); if (!grabbed) figure.spin += dt * (.1 + figure.push + .3 * figure.level); }
+  sculptor?.(stage, shape, figure);
+  if ((seen && !calm) || held || pretending) wake();
+};
+let waiting = 0; const wake = () => { waiting ||= requestAnimationFrame(frame); };
+
+const label = () => { hold.setAttribute('aria-pressed', held); hold.textContent = held ? said[lang].listening : (lang === 'it' ? it : en).hold; };
+let asking = false, refused = false;
+const down = async () => {
+  if (held || asking) return;
+  const start = () => { held = true; mic.heard = 0; bands.sum.fill(0); bands.count = 0; figure.part = 0; label(); wake(); };
+  if (refused || !navigator.mediaDevices?.getUserMedia) { pretending = true; target = madeUp(Math.random() * 1e5 | 0); start(); return tell('no'); }
+  asking = true; pressed = true; const began = performance.now();
+  try { await open(); } catch { refused = true; asking = false; return pressed ? down() : tell('no'); }
+  asking = false;
+  // The browser's question takes the button out of the hand: the next press is the one that counts.
+  if (!pressed) { shut(); return performance.now() - began > 500 ? tell('ready') : tell('none'); }
+  start();
+};
+let pressed = false;
+const up = () => {
+  pressed = false; if (!held) return; held = false; label();
+  if (!pretending) {
+    shut(); const heard = mic.heard;
+    if (heard < .4) { target = shape = madeUp(3); tell('none'); figure.part = 1; } else { tell(heard < GOAL * .6 ? 'more' : 'done'); figure.part = 1; }
+  }
+  wake();
+};
+hold.addEventListener('pointerdown', (e) => { if (e.button) return; hold.setPointerCapture(e.pointerId); down(); });
+for (const k of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) hold.addEventListener(k, up);
+hold.addEventListener('contextmenu', (e) => e.preventDefault());
+hold.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (!e.repeat) down(); } });
+hold.addEventListener('keyup', (e) => { if (e.key === ' ' || e.key === 'Enter') up(); });
+stage.addEventListener('pointerdown', (e) => { stage.setPointerCapture(e.pointerId); grabbed = [e.clientX, e.clientY]; });
+stage.addEventListener('pointermove', (e) => { if (!grabbed) return; const dx = e.clientX - grabbed[0], dy = e.clientY - grabbed[1]; figure.spin += dx * .008; figure.push = dx * .35; figure.tilt = Math.max(.15, Math.min(1.5, figure.tilt + dy * .005)); grabbed = [e.clientX, e.clientY]; wake(); });
+for (const k of ['pointerup', 'pointercancel']) stage.addEventListener(k, () => { grabbed = null; });
+const onStage = new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen) wake(); }); onStage.observe(stage);
+
+// ---- The three voices of a call: each moves only while it speaks.
+const people = [...document.querySelectorAll('#talk li')].map((row, i) => ({ row, canvas: row.querySelector('canvas'), numbers: madeUp([3, 8, 34][i]), level: 0, spin: [.4, 1, .7][i] }));
+const portraits = () => people.forEach((p) => sculptor?.(p.canvas, p.numbers, { spin: p.spin })); portraits();
+people[0].row.dataset.on = '';
+let talking = 0, call = false; const chat = (ms) => {
+  talking = 0; const t = ms / 1000, who = Math.floor(t / 2.6) % 3, quiet = t % 2.6 > 2.1;
+  people.forEach((p, i) => { p.row.toggleAttribute('data-on', i === who); const goal = i === who && !quiet ? chatter(t) : 0; p.level += (goal - p.level) * .15; if (i === who || p.level > .01) { p.spin += .004 + p.level * .01; sculptor?.(p.canvas, p.numbers, { level: p.level, spin: p.spin, time: t }); } });
+  if (call && !still.matches) talking = requestAnimationFrame(chat);
+};
+const inCall = new IntersectionObserver(([e]) => { call = e.isIntersecting; if (call && !talking && !still.matches) talking = requestAnimationFrame(chat); }); inCall.observe($('#talk'));
+
+// ---- One dictation, once, when it comes into view: the island listens, then the words are there.
+const dictate = $('#dictate'), typed = $('#typed');
+const shown = new IntersectionObserver(([e]) => { if (!e.isIntersecting) return; shown.disconnect(); if (still.matches) return; dictate.dataset.on = ''; typed.style.color = 'transparent'; setTimeout(() => { delete dictate.dataset.on; typed.style.color = ''; }, 1900); }, { threshold: .35 }); shown.observe(dictate);
+
+let resized; addEventListener('resize', () => { cancelAnimationFrame(resized); resized = requestAnimationFrame(() => { portraits(); wake(); }); });
+still.addEventListener('change', wake); wake();
+}
+</script>
+</body>
+</html>
