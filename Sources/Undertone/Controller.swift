@@ -41,6 +41,7 @@ final class Controller {
     /// What the welcome shows: the speech model's state, the two permissions, the last dictation.
     let setup = Setup()
     private lazy var welcome = Onboarding(setup: setup)
+    private lazy var settings = SettingsWindow(controller: self)
     /// The CallWatch, on macOS 14.2 and later.
     private var callWatch: AnyObject?
     /// The call the open note was taken from, by its app's bundle identifier: when its microphone goes off, the note ends.
@@ -133,7 +134,9 @@ final class Controller {
         loadModel()
     }
 
-    /// The welcome again, from the menu; or, with `--onboarding`, at one of its steps for a screenshot.
+    func showSettings() { settings.show() }
+
+    /// The welcome again, from Settings; or, with `--onboarding`, at one of its steps for a screenshot.
     func showWelcome(at step: Onboarding.Step = .welcome) {
         welcome.show(at: step)
     }
@@ -455,10 +458,11 @@ final class Controller {
             overlay.askNames([.init(id: 1, words: "Allora, la pagina iniziale di un fascicolo", name: "Emanuele", guess: "Emanuele"),
                               .init(id: 2, words: "Sì, per quanto riguarda le dichiarazioni", name: "Giulia", guess: "Giulia")],
                              for: 60, save: { print("saved", $0) }, decline: {})
-        case "rename":
-            // Without taking the keyboard: the card as `renameVoice` fills it.
-            overlay.previewNaming(.init(id: 1, words: "", name: "Giulia"), title: String(localized: "Rename \("Giulia")"),
-                                  detail: String(localized: "The name written before what this person says."))
+        case "settings", "settings-dictation", "settings-voices":
+            settings.show(state == "settings" ? .general : state == "settings-dictation" ? .dictation : .voices, front: false)
+        case "settings-loading", "settings-preparing", "settings-failed":
+            Voices.status.freeze(state == "settings-loading" ? .downloading(0.62) : state == "settings-preparing" ? .preparing : .failed)
+            settings.show(.voices, front: false)
         case "always":
             overlay.show(.listening(handsFree: true, note: true, since: Date().addingTimeInterval(-4)))
             overlay.banner(String(localized: "Auto-start in Zoom calls?"),
@@ -770,20 +774,6 @@ final class Controller {
             } decline: {
                 VoiceNames.shared.decline(unknown)
             }
-        }
-    }
-
-    /// From the menu: whose voice one of the last dictation is, in the same card.
-    func nameVoice(_ heard: VoiceNames.Heard) {
-        overlay.editName(.init(id: heard.number, words: heard.words, name: heard.name ?? heard.guess ?? ""), title: String(localized: "Whose voice is this?")) {
-            VoiceNames.shared.teach(heard, $0)
-        }
-    }
-
-    func renameVoice(_ person: String) {
-        overlay.editName(.init(id: 1, words: "", name: person), title: String(localized: "Rename \(person)"),
-                         detail: String(localized: "The name written before what this person says.")) {
-            VoiceNames.shared.rename(person, to: $0)
         }
     }
 

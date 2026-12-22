@@ -1,4 +1,4 @@
-.PHONY: build test app run install log clean
+.PHONY: build test app run install dev log clean
 
 build:
 	swift build
@@ -16,10 +16,12 @@ run: app
 
 # Into /Applications, where Launch at Login works best.
 install: app
-	-osascript -e 'quit app "Undertone"'
-	rm -rf /Applications/Undertone.app
-	cp -R build/Undertone.app /Applications/
-	open /Applications/Undertone.app
+	scripts/install.sh
+
+# The same with a debug build: seconds, for trying a change. `make install` puts the optimized one back.
+dev:
+	CONFIG=debug scripts/bundle.sh
+	scripts/install.sh
 
 # The app's own log, live.
 log:

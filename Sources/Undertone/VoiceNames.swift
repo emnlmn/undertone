@@ -1,10 +1,11 @@
 import Foundation
+import Observation
 import OSLog
 import UndertoneCore
 
 /// The names of the voices: which ones of a dictation are known, and what the owner answers when asked whose they are. A voiceprint is
 /// written to disk only when the owner names its voice; those of the last dictation wait in memory until the next one.
-@MainActor
+@Observable @MainActor
 final class VoiceNames {
     static let shared = VoiceNames()
 

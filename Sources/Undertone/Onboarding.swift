@@ -293,8 +293,6 @@ private struct OnboardingView: View {
     private func choosePolish(_ on: Bool) {
         // Dictation stays as it is said until the owner turns it on in Settings; the notes are what this page offers.
         Smart.inNotes = on
-        // Said on this page already: the menu need not say it again.
-        UserDefaults.standard.set(true, forKey: "polishNoteShown")
         Smart.warmUp()
         go(.done)
     }
@@ -640,7 +638,7 @@ private extension Setup.Model {
 
 /// Undertone's mark, the island with its three bars cut out. It fills from the left as the model downloads, like the island at
 /// rest; while the model is prepared it breathes.
-private struct MarkView: View {
+struct MarkView: View {
     let fill: Double
     var preparing = false
     /// Its height; the width follows the mark's proportions.

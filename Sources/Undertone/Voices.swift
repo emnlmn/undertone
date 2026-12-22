@@ -1,6 +1,7 @@
 import CoreML
 import FluidAudio
 import Foundation
+import Observation
 import OSLog
 import UndertoneCore
 
@@ -18,14 +19,40 @@ actor Voices {
         set { UserDefaults.standard.set(newValue, forKey: key) }
     }
 
-    enum State: Equatable, Sendable { case off, preparing, ready, failed }
-    /// For the menu: what the switch is waiting for.
-    @MainActor private(set) static var state = State.off
+    enum State: Equatable, Sendable {
+        case off, downloading(Double), preparing, ready, failed
+
+        var isUnderWay: Bool {
+            switch self {
+            case .downloading, .preparing: true
+            case .off, .ready, .failed: false
+            }
+        }
+    }
+
+    /// What the switch is waiting for, watched by Settings.
+    @Observable @MainActor
+    final class Status {
+        fileprivate(set) var state = State.off
+        /// For screenshots: a state the real one does not overwrite.
+        fileprivate var frozen = false
+
+        func freeze(_ state: State) {
+            self.state = state
+            frozen = true
+        }
+
+        fileprivate func update(_ state: State) {
+            if !frozen, state != self.state { self.state = state }
+        }
+    }
+
+    @MainActor static let status = Status()
 
     private let log = Logger(subsystem: "Undertone", category: "voices")
     private var diarizer: Nemotron3Diarizer?
     private var embedder: CampPlusEmbedder?
-    private var loading = false
+    private var loading: Task<Bool, Never>?
 
     /// Turns the switch, and loads or lets go of the model.
     @MainActor static func toggle() {
@@ -36,29 +63,44 @@ actor Voices {
     /// Makes the model follow the switch: at launch, and at each turn of it.
     @MainActor static func apply() {
         guard enabled else {
-            state = .off
+            status.update(.off)
             VoiceNames.shared.clearLast()
             Task { await shared.unload() }
             return
         }
-        guard state != .preparing, state != .ready else { return }
-        state = .preparing
+        guard !status.state.isUnderWay, status.state != .ready else { return }
+        status.update(.preparing)
         Task {
             let loaded = await shared.load()
-            state = !enabled ? .off : loaded ? .ready : .failed
+            status.update(!enabled ? .off : loaded ? .ready : .failed)
+            // Turned off while it was loading.
+            if !enabled { await shared.unload() }
         }
     }
 
     func load() async -> Bool {
         if diarizer != nil { return true }
-        guard !loading else { return false }
-        loading = true
-        defer { loading = false }
+        // Turned off and on again meanwhile: the one load is waited for, not begun twice.
+        if let loading { return await loading.value }
+        let task = Task { await prepare() }
+        loading = task
+        defer { loading = nil }
+        return await task.value
+    }
+
+    private func prepare() async -> Bool {
         let started = Date()
         do {
             // The preset that costs the Neural Engine least for its accuracy; its longer wait does not matter after the end.
             let config = Nemotron3Config.fast32
-            let models = try await Nemotron3Models.loadFromHuggingFace(config: config, computeUnits: .cpuAndNeuralEngine)
+            let models = try await Nemotron3Models.loadFromHuggingFace(config: config, computeUnits: .cpuAndNeuralEngine) { progress in
+                guard case .downloading = progress.phase else { return }
+                let part = (progress.fractionCompleted * 100).rounded() / 100
+                Task { @MainActor in
+                    // The whole of it down, the Neural Engine still has to prepare it.
+                    if Self.status.state.isUnderWay { Self.status.update(part < 1 ? .downloading(part) : .preparing) }
+                }
+            }
             diarizer = Nemotron3Diarizer(config: config, models: models)
             // Without it the voices are still told apart, with no names.
             do { embedder = try await CampPlusEmbedder.load() } catch {

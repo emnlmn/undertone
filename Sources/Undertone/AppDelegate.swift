@@ -37,12 +37,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
+    @objc private func openSettings() { controller?.showSettings() }
+
     /// A menu-bar app shows no menu, but its windows still need the Edit menu's key equivalents: without them ⌘V, the way a
     /// dictation is typed, does nothing in Undertone's own fields (the welcome's try-out, the note window).
     private static func editMenu() -> NSMenu {
         let main = NSMenu()
         let app = NSMenuItem()
         app.submenu = NSMenu()
+        let settings = NSMenuItem(title: String(localized: "Settings…"), action: #selector(openSettings), keyEquivalent: ",")
+        app.submenu?.addItem(settings)
         app.submenu?.addItem(withTitle: String(localized: "Quit Undertone"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         main.addItem(app)
         let edit = NSMenuItem()

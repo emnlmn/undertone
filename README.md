@@ -43,7 +43,7 @@ Hold **fn**, speak, release. The text is typed where your cursor is: Mail, Slack
 
 Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian,
 Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish, Ukrainian. If detection gets it
-wrong, set a hint in **Spoken Language** in the menu.
+wrong, set a hint in **Settings › General › Spoken Language**.
 
 </details>
 
@@ -64,7 +64,7 @@ nobody else in the call sees a note-taker.
 
 Each note is saved as a Markdown file, ready for Obsidian, Notion or your own AI tools.
 
-**Slides in your notes.** Turn on **Settings › Notes › Capture Shared Screens** and what others share in the call (slides,
+**Slides in your notes.** Turn on **Settings › Dictation and Notes › Capture Shared Screens** and what others share in the call (slides,
 documents, code) is saved in the note, at the moment it was shown. Only shared screens, never the participants' faces, and
 the text on them is searchable. Off by default.
 
@@ -76,15 +76,15 @@ the text on them is searchable. Off by default.
 
 - **Never miss a meeting.** When a call starts in Zoom, Teams, Meet, FaceTime, Slack and more, Undertone offers to take notes.
 - **You decide.** Nothing is recorded until you click **Take notes**. Not this time? Ignore it.
-- **Or let it start.** Say yes the first time, or pick the apps in **Settings › Start Notes Automatically**, and notes start on their own in their calls, with 5 seconds to stop them.
+- **Or let it start.** Say yes the first time, or pick the apps in **Settings › Dictation and Notes › Start Notes Automatically**, and notes start on their own in their calls, with 5 seconds to stop them.
 - **Nothing to stop.** When the call ends, the note is saved.
 
-Don't want it? Turn it off in **Settings › Notes › Offer Notes for Calls**. Requires macOS 14.2 or later.
+Don't want it? Turn it off in **Settings › Dictation and Notes › Offer Notes for Calls**. Requires macOS 14.2 or later.
 
 ## Your data
 
 Everything stays on your Mac as plain files you can read, move or delete. The only download is the speech model, once
-(about 470 MB), and the voices model (about 190 MB) if you turn on **Settings › Dictation › Tell Voices Apart**.
+(about 470 MB), and the voices model (about 190 MB) if you turn on **Settings › Voices › Tell Voices Apart**.
 
 | Data | Location |
 |---|---|
@@ -161,6 +161,7 @@ make install   # builds, signs and copies Undertone.app into /Applications
 
 ```sh
 make test      # unit tests of UndertoneCore
+make dev       # a quick debug build, installed and opened: for trying a change
 make run       # build/Undertone.app, signed, and open it
 make log       # the app's log, live
 ```
@@ -209,7 +210,8 @@ is posted as the key code of V on an ANSI layout: right on QWERTY, QWERTZ and AZ
 - [x] Text cleanup on device: fillers, corrections, lists
 - [ ] Smart Cleanup without Apple Intelligence, for macOS 14 and 15
 - [ ] Notarized builds and automatic updates
-- [ ] A settings window: shortcut, model (the language hint is in the menu: Spoken Language)
+- [x] A settings window
+- [ ] A shortcut and a model of your choice
 
 ## Contributing
 

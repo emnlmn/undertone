@@ -5,6 +5,7 @@
 #                   else ad-hoc ("-"). A stable identity keeps the Microphone and Accessibility grants across rebuilds;
 #                   ad-hoc signing makes macOS ask again after every build.
 #   BUNDLE_ID, VERSION, BUILD   what Info.plist says.
+#   CONFIG          release (default), or debug: built in seconds after a change, not optimized; for `make dev` only.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -14,8 +15,9 @@ TAG_VERSION="$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || true
 VERSION="${VERSION:-${TAG_VERSION:-0.1.0}}"
 BUILD="${BUILD:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
 
-swift build -c release --arch arm64
-BIN="$(swift build -c release --arch arm64 --show-bin-path)"
+CONFIG="${CONFIG:-release}"
+swift build -c "$CONFIG" --arch arm64
+BIN="$(swift build -c "$CONFIG" --arch arm64 --show-bin-path)"
 
 APP=build/Undertone.app
 rm -rf "$APP"

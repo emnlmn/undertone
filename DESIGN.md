@@ -55,7 +55,8 @@ them, the way the Mac's own notch does.
 **The One Red Rule.** `record` means a note is recording, and nothing else. Errors, warnings and stop buttons are white.
 
 **The One Green Rule.** `on` means a switch in a card is on, and nothing else: its mark and word turn green, the mark with a
-faint glow of its own colour, in the same move as the mark's own change. Never a fill, never success or "ready".
+faint glow of its own colour, in the same move as the mark's own change. Only the track of a
+switch in Settings is filled with it, where a row of them must be read at a glance. Never success or "ready".
 
 ## Colors
 
@@ -109,6 +110,21 @@ inside a window has a shadow.
   while it is at the end; scrolled back, a floating "New text" button takes it there.
 - **Slides in the note's toolbar:** one plain button with two states, like a card's switch: off an empty frame and the
   word in grey, on the frame full and the word in `on` green. No switch inside a button, no green fill.
+- **Settings (paper, 840 × 660):** three pages beside a list of 15, 42 tall, whose light slides to the one open; no Save, a
+  change is made as it is chosen. Title 28, section 17, row 14 with a `dim` line of 13 where the name is not enough. Every
+  section has a name and is held together by space alone: 20 inside it, 44 between two, never boxes or hairlines. A switch
+  is 42 × 24: off an outline, on a full `on` track with the knob cut out in `paper`; only the switch takes the click, and
+  the row never lights. Lists and buttons are `light` at 0.17 with `light` words, full `light` with black words under the
+  pointer. Names are changed in place.
+- **Voiceprint (Settings, Voices):** a person's print as 12 rings in `light`, fainter outwards, drawn from its own 192
+  numbers: the same voice, the same figure. It draws itself once from the middle; under the pointer a wave leaves the centre
+  and crosses the rings, as a voice does. Still otherwise. Three to a row, 128 wide, with only the name under it: no box
+  until the name is pointed at, and "…" with the rest at the corner, there with the pointer. It is never decoration for something that is not that voice.
+- **Voices model on its way (Settings):** at the foot of the list, under every page: four rings that never settle, lit from
+  the middle out as it downloads, crossed by a wave as it is prepared, still for 2 s once ready, then gone. What a page says
+  never changes with it, so nothing moves under the pointer.
+- **Settings' descriptions:** one line under every setting and section that its name does not explain: what it does, verb
+  first, present tense, a full stop, two short sentences at most.
 - **Hint:** a capsule of paper with one line: the action and its key.
 - **Mark:** a capsule with three bars cut out (five while recording); template in the menu bar, black on `tile` as the
   icon.

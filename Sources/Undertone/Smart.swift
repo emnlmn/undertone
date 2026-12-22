@@ -24,23 +24,6 @@ enum Smart {
     /// Said wherever Smart Cleanup is turned on.
     static let slowerNote = String(localized: "Sentences with a correction or a list take a second or two longer to appear.")
 
-    /// Turns a switch on or off; turning one on says, once, that it is a little slower.
-    static func toggle(_ key: String) {
-        let on = !UserDefaults.standard.bool(forKey: key)
-        if on, !UserDefaults.standard.bool(forKey: "polishNoteShown") {
-            let alert = NSAlert()
-            alert.messageText = String(localized: "Smart Cleanup is a little slower")
-            alert.informativeText = slowerNote + " " + String(localized: "Plain sentences are typed as fast as before.")
-            alert.addButton(withTitle: String(localized: "Turn On"))
-            alert.addButton(withTitle: String(localized: "Cancel"))
-            NSApp.activate(ignoringOtherApps: true)
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
-            UserDefaults.standard.set(true, forKey: "polishNoteShown")
-        }
-        UserDefaults.standard.set(on, forKey: key)
-        warmUp()
-    }
-
     static var inDictation: Bool {
         get { UserDefaults.standard.bool(forKey: dictationKey) }
         set { UserDefaults.standard.set(newValue, forKey: dictationKey) }

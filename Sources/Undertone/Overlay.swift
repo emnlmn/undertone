@@ -107,9 +107,7 @@ final class Overlay {
         /// Someone is writing names: the card waits for them, with no time to run out.
         var writingNames: Bool { naming != nil || newVoices.contains { $0.name != $0.guess } }
         var onSaveNames: () -> Void = {}
-        /// The naming card's title and sentence.
         var namingTitle = ""
-        var namingDetail = ""
         /// How much voice each bar holds, in seconds.
         static let step: TimeInterval = 0.1
         /// The voice, one level per slot of `step`, the newest last.
@@ -208,8 +206,6 @@ final class Overlay {
     private var doneWork: DispatchWorkItem?
     private var shrinkWork: DispatchWorkItem?
     private var screen: NSScreen?
-    /// The naming card was opened from the menu: a click elsewhere closes it.
-    private var closesOnResign = false
     /// ⌥N, while the naming card is up.
     private var nameShortcut: GlobalShortcut?
 
@@ -284,9 +280,7 @@ final class Overlay {
         model.onNaming = { [weak self] in self?.holdCard() }
         panel.onKey = { [weak self] key in self?.nameKey(key) ?? false }
         panel.onResign = { [weak self] in
-            guard let self else { return }
-            self.model.naming = nil
-            if self.closesOnResign { self.endCard() }
+            self?.model.naming = nil
         }
 
         model.onBannerAction = { [weak self] in
@@ -374,31 +368,9 @@ final class Overlay {
     /// voice; `decline` is ✕ or Esc, not the time running out.
     func askNames(_ voices: [NewVoice], for seconds: TimeInterval = 10, save: @escaping ([Int: String]) -> Void, decline: @escaping () -> Void) {
         guard model.mode == .idle else { return }
-        showNaming(voices, title: NamingCard.title(voices.prefix(NamingCard.most)), detail: NamingCard.detail, for: seconds, save: save, decline: decline)
-    }
-
-    /// The same card opened by the owner, from the menu, for one voice: with the keyboard at once, and closed like a menu by a
-    /// click elsewhere.
-    func editName(_ voice: NewVoice, title: String, detail: String = NamingCard.detail, save: @escaping (String) -> Void) {
-        switch model.mode {
-        case .idle, .done, .offer, .naming: break
-        case .listening, .writing: return
-        }
-        show(.idle)
-        showNaming([voice], title: title, detail: detail, for: 10, save: { if let name = $0[voice.id] { save(name) } }, decline: {})
-        startNaming()
-        closesOnResign = true
-    }
-
-    private func showNaming(
-        _ voices: [NewVoice], title: String, detail: String, for seconds: TimeInterval,
-        save: @escaping ([Int: String]) -> Void, decline: @escaping () -> Void
-    ) {
         guard !voices.isEmpty else { return }
         dismissBanner()
-        closesOnResign = false
-        model.namingTitle = title
-        model.namingDetail = detail
+        model.namingTitle = NamingCard.title(voices.prefix(NamingCard.most))
         model.newVoices = Array(voices.prefix(NamingCard.most))
         model.naming = nil
         model.onSaveNames = { [weak self] in
@@ -424,13 +396,12 @@ final class Overlay {
         runCard(for: seconds)
         NSAccessibility.post(
             element: NSApp as Any, notification: .announcementRequested,
-            userInfo: [.announcement: title, .priority: NSAccessibilityPriorityLevel.high.rawValue]
+            userInfo: [.announcement: model.namingTitle, .priority: NSAccessibilityPriorityLevel.high.rawValue]
         )
     }
 
     /// Gives the keyboard back to the app in front: a panel that is key keeps it until it leaves the screen.
     private func closeNaming() {
-        closesOnResign = false
         let key = panel.isKeyWindow
         panel.takesKeys = false
         nameShortcut?.remove()
@@ -438,12 +409,6 @@ final class Overlay {
         // The voices stay until the next card: this one still shows them while it leaves.
         model.naming = nil
         if key { panel.orderOut(nil) }
-    }
-
-    /// For `--preview rename`: the menu's card, without the keyboard.
-    func previewNaming(_ voice: NewVoice, title: String, detail: String) {
-        showNaming([voice], title: title, detail: detail, for: 60, save: { _ in }, decline: {})
-        model.naming = voice.id
     }
 
     /// For `--preview names-keys`: hands the card keystrokes directly, without taking the keyboard from the front app.
@@ -1383,8 +1348,6 @@ private struct NamingCard: View {
         CGSize(width: Card<EmptyView, EmptyView>.width, height: Card<EmptyView, EmptyView>.height + CGFloat(count) * row)
     }
 
-    static var detail: String { String(localized: "Only a voiceprint stays, on this Mac. Ask the person first.") }
-
     static func title(_ voices: ArraySlice<Overlay.NewVoice>) -> String {
         let count = voices.count
         // Every name proposed: only a yes is asked.
@@ -1396,7 +1359,7 @@ private struct NamingCard: View {
 
     var body: some View {
         Card(
-            title: model.namingTitle, detail: model.namingDetail,
+            title: model.namingTitle, detail: String(localized: "Only a voiceprint stays, on this Mac. Ask the person first."),
             deadline: model.offerDeadline, duration: model.offerDuration, frozen: model.offerFrozen,
             waits: model.writingNames, fields: AnyView(fields), close: model.onDecline
         ) {
@@ -1433,14 +1396,11 @@ private struct NamingCard: View {
     private var fields: some View {
         ForEach(model.newVoices) { voice in
             VStack(alignment: .leading, spacing: 5) {
-                // A person renamed from the menu has no words to show.
-                if !voice.words.isEmpty {
-                    (Text("Voice \(voice.id)").fontWeight(.semibold) + Text(verbatim: "  “\(voice.words)”"))
-                        .font(.system(size: 12))
-                        .foregroundStyle(Style.dim)
-                        .lineLimit(1)
-                        .frame(height: 16)
-                }
+                (Text("Voice \(voice.id)").fontWeight(.semibold) + Text(verbatim: "  “\(voice.words)”"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Style.dim)
+                    .lineLimit(1)
+                    .frame(height: 16)
                 NameField(
                     name: name(of: voice.id), active: model.naming == voice.id,
                     // The way in without the mouse, on the first field until the card has the keyboard.
@@ -1457,10 +1417,14 @@ private struct NamingCard: View {
 
 /// A field in a card: `lit` at rest, a little brighter under the pointer, and off-white with dark text while it has the keyboard,
 /// so where the typing goes is plain. The whole of it takes the click, not only the line of text.
-private struct NameField: View {
+struct NameField: View {
     @Binding var name: String
     let active: Bool
     let key: String?
+    /// In Settings, beside controls 32 tall.
+    var large = false
+    /// Only the name, centred, until it is pointed at.
+    var quiet = false
     @State private var hovering = false
     @FocusState private var focused: Bool
 
@@ -1468,6 +1432,7 @@ private struct NameField: View {
         HStack(spacing: 8) {
             TextField("", text: $name)
                 .textFieldStyle(.plain)
+                .multilineTextAlignment(quiet ? .center : .leading)
                 // Its own placeholder: the system's is too dark to read on paper, whatever colour it is given.
                 .background(alignment: .leading) {
                     if name.isEmpty {
@@ -1483,12 +1448,12 @@ private struct NameField: View {
                 Text(verbatim: key).fontWeight(.heavy).foregroundStyle(Style.dim).accessibilityHidden(true)
             }
         }
-        .font(.system(size: 13))
-        .padding(.horizontal, 10)
-        .frame(height: 30)
+        .font(.system(size: large ? 14 : 13, weight: quiet ? .medium : .regular))
+        .padding(.horizontal, large ? 12 : 10)
+        .frame(height: quiet ? 28 : large ? 32 : 30)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(active ? Style.light : .white.opacity(hovering ? 0.2 : 0.13))
+                .fill(active ? Style.light : .white.opacity(quiet ? (hovering ? 0.13 : 0) : hovering ? 0.2 : 0.13))
         )
         .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .onTapGesture { focused = true }
@@ -1496,6 +1461,19 @@ private struct NameField: View {
         .pointerStyleText()
         .animation(Style.fade, value: active)
         .animation(Style.fade, value: hovering)
+        .onChange(of: active, initial: true) { _, now in if now { Self.markSelection() } }
+    }
+
+    /// The system's selection is nearly white, lost on the off-white of a field being edited: here it is a darker shade of the
+    /// field, under words that stay black, since macOS puts its own grey there while the window is not in front. SwiftUI has no
+    /// word for it, so it is told to the text view that does the editing.
+    private static func markSelection() {
+        DispatchQueue.main.async {
+            for window in NSApp.windows {
+                guard let editor = window.firstResponder as? NSTextView, editor.isFieldEditor else { continue }
+                editor.selectedTextAttributes = [.backgroundColor: NSColor(red: 0.66, green: 0.63, blue: 0.55, alpha: 1), .foregroundColor: NSColor.black]
+            }
+        }
     }
 }
 
