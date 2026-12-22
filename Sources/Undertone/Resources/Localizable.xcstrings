@@ -1635,6 +1635,40 @@
         }
       }
     },
+    "Divides “Them” into the people in the call, as they speak. Click a voice in the note to name it.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Divides “Them” into the people in the call, as they speak. Click a voice in the note to name it."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Divide “Altri” nelle persone della chiamata, mentre parlano. Clicca una voce nella nota per darle un nome."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Divide «Ellos» en las personas de la llamada, mientras hablan. Haz clic en una voz de la nota para ponerle nombre."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Divise « Autres » en personnes de l’appel, pendant qu’elles parlent. Cliquez sur une voix dans la note pour la nommer."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teilt „Andere“ in die Personen im Anruf auf, während sie sprechen. Klicke in der Notiz auf eine Stimme, um sie zu benennen."
+          }
+        }
+      }
+    },
     "Done": {
       "localizations": {
         "en": {
@@ -2417,6 +2451,74 @@
         }
       }
     },
+    "In Dictation": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Dictation"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nella dettatura"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En el dictado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dans la dictée"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Im Diktat"
+          }
+        }
+      }
+    },
+    "In Notes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Notes"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nelle note"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En las notas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dans les notes"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Notizen"
+          }
+        }
+      }
+    },
     "In a call? Take notes on this Mac.": {
       "localizations": {
         "en": {
@@ -2757,36 +2859,36 @@
         }
       }
     },
-    "Last Dictation": {
+    "Labels each speaker, with their name if known. Downloads 190 MB the first time.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Last Dictation"
+            "value": "Labels each speaker, with their name if known. Downloads 190 MB the first time."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ultima dettatura"
+            "value": "Indica chi parla, con il nome se è noto. Al primo uso scarica 190 MB."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Último dictado"
+            "value": "Indica quién habla, con el nombre si se conoce. Descarga 190 MB la primera vez."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dernière dictée"
+            "value": "Indique qui parle, avec le nom s’il est connu. Télécharge 190 Mo la première fois."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Letztes Diktat"
+            "value": "Zeigt, wer spricht, mit Namen, falls bekannt. Lädt beim ersten Mal 190 MB."
           }
         }
       }
@@ -3233,6 +3335,40 @@
         }
       }
     },
+    "Name This Voice": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name This Voice"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dai un nome a questa voce"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poner nombre a esta voz"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nommer cette voix"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Stimme benennen"
+          }
+        }
+      }
+    },
     "Name of voice %lld": {
       "localizations": {
         "en": {
@@ -3331,6 +3467,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nie"
+          }
+        }
+      }
+    },
+    "New Voices": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New Voices"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voci nuove"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voces nuevas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouvelles voix"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neue Stimmen"
           }
         }
       }
@@ -6055,36 +6225,36 @@
         }
       }
     },
-    "Starts a new line for each speaker when several people dictate together, with their name if known. Downloads 190 MB the first time.": {
+    "Starts a new line for each speaker when several people dictate together.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Starts a new line for each speaker when several people dictate together, with their name if known. Downloads 190 MB the first time."
+            "value": "Starts a new line for each speaker when several people dictate together."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Va a capo a ogni cambio di voce quando si detta in più persone, con il nome se è noto. Al primo uso scarica 190 MB."
+            "value": "Va a capo a ogni cambio di voce quando si detta in più persone."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Empieza una línea por cada voz cuando dictan varias personas, con el nombre si se conoce. Descarga 190 MB la primera vez."
+            "value": "Empieza una línea por cada voz cuando dictan varias personas."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Va à la ligne à chaque voix quand plusieurs personnes dictent, avec le nom s’il est connu. Télécharge 190 Mo la première fois."
+            "value": "Va à la ligne à chaque voix quand plusieurs personnes dictent."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Beginnt für jede Stimme eine neue Zeile, wenn mehrere diktieren, mit Namen, falls bekannt. Lädt beim ersten Mal 190 MB."
+            "value": "Beginnt für jede Stimme eine neue Zeile, wenn mehrere diktieren."
           }
         }
       }
@@ -6735,36 +6905,36 @@
         }
       }
     },
-    "The people recognized in your dictations. Only the voiceprint is kept, on this Mac, not the audio.": {
+    "The people recognized in your dictations and notes. Only the voiceprint is kept, on this Mac, not the audio.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The people recognized in your dictations. Only the voiceprint is kept, on this Mac, not the audio."
+            "value": "The people recognized in your dictations and notes. Only the voiceprint is kept, on this Mac, not the audio."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le persone riconosciute nelle tue dettature. Si conserva solo l’impronta vocale, su questo Mac, non l’audio."
+            "value": "Le persone riconosciute in dettature e note. Si conserva solo l’impronta vocale, su questo Mac, non l’audio."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Las personas reconocidas en tus dictados. Solo se guarda la huella de voz, en este Mac, no el audio."
+            "value": "Las personas reconocidas en tus dictados y notas. Solo se guarda la huella de voz, en este Mac, no el audio."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les personnes reconnues dans vos dictées. Seule l’empreinte vocale est conservée, sur ce Mac, pas l’audio."
+            "value": "Les personnes reconnues dans vos dictées et notes. Seule l’empreinte vocale est conservée, sur ce Mac, pas l’audio."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Personen, die in deinen Diktaten erkannt werden. Nur der Stimmabdruck bleibt, auf diesem Mac, nicht der Ton."
+            "value": "Personen, die in Diktaten und Notizen erkannt werden. Nur der Stimmabdruck bleibt, auf diesem Mac, nicht der Ton."
           }
         }
       }
@@ -8091,6 +8261,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Was Sie sagen und was auf diesem Mac wiedergegeben wird, erscheint direkt hier."
+          }
+        }
+      }
+    },
+    "Who is speaking?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Who is speaking?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chi sta parlando?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Quién habla?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qui parle ?"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wer spricht?"
           }
         }
       }

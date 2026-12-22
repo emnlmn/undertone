@@ -108,6 +108,9 @@ inside a window has a shadow.
   are one mark with their count. A click opens them large, one at a time with arrows, with their text to select and copy. Above, a filmstrip of every picture under the toolbar: the one of the part being read lit, the others at half;
   a click on a frame scrolls the transcript to it, and scrolling moves the light. The transcript follows what is said only
   while it is at the end; scrolled back, a floating "New text" button takes it there.
+- **Who speaks in a note:** a name in the accent colour over each turn. A voice of the others is a button, underlined under the
+  pointer; a click asks who it is, with a field and the voices already known. Its label may arrive a few seconds after its
+  words: until then the sentence goes on with the one speaking, so the text is never held back.
 - **Slides in the note's toolbar:** one plain button with two states, like a card's switch: off an empty frame and the
   word in grey, on the frame full and the word in `on` green. No switch inside a button, no green fill.
 - **Settings (paper, 840 × 660):** three pages beside a list of 15, 42 tall, whose light slides to the one open; no Save, a

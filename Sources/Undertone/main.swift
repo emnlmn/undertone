@@ -28,6 +28,30 @@ if let flag = CommandLine.arguments.firstIndex(of: "--transcribe"), CommandLine.
     RunLoop.main.run()
 }
 
+// `Undertone --note <audio file>`: the note of that recording, as if the others had said it in a call, with their voices told
+// apart as they speak. Nothing is written to the Notes folder.
+if let flag = CommandLine.arguments.firstIndex(of: "--note"), CommandLine.arguments.count > flag + 1 {
+    let path = CommandLine.arguments[flag + 1]
+    Task {
+        do {
+            let engine = Engine()
+            try await engine.load(vocabulary: Paths.readVocabulary().terms) { _ in }
+            guard await Voices.shared.load() else { throw Engine.Failure.notReady }
+            let samples = try AudioConverter().resampleAudioFile(path: path)
+            let start = Date()
+            let note = await Notetaker(engine: engine).replay(samples)
+            FileHandle.standardError.write(String(format: "%.1f s of sound in %.1f s\n", Double(samples.count) / Engine.sampleRate,
+                                                  Date().timeIntervalSince(start)).data(using: .utf8)!)
+            print(note.markdown)
+            exit(0)
+        } catch {
+            FileHandle.standardError.write("\(error.localizedDescription)\n".data(using: .utf8)!)
+            exit(1)
+        }
+    }
+    RunLoop.main.run()
+}
+
 // `Undertone --voices <audio file> [earlier audio file]`: what a dictation of that recording writes with Tell Voices Apart on, and
 // the time it takes. The voices of the earlier file are named "Earlier 1", "Earlier 2"… for this run, to see them recognised.
 if let flag = CommandLine.arguments.firstIndex(of: "--voices"), CommandLine.arguments.count > flag + 1 {

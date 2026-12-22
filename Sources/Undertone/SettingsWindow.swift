@@ -378,17 +378,22 @@ private struct VoicesPage: View {
     let names: VoiceNames
     let state: SettingsWindow.State
 
-    /// The voices of the last dictation with no name yet.
+    /// The voices of the last dictation or note with no name yet.
     private var unnamed: [VoiceNames.Heard] { names.last.filter { $0.name == nil } }
 
     var body: some View {
         let _ = state.changes
         Group {
-            Section {
-                Switch(title: "Tell Voices Apart", line: "Starts a new line for each speaker when several people dictate together, with their name if known. Downloads 190 MB the first time.", on: Voices.enabled) { _ in Voices.toggle(); state.changes += 1 }
+            Section("Tell Voices Apart", line: "Labels each speaker, with their name if known. Downloads 190 MB the first time.") {
+                Switch(title: "In Dictation", line: "Starts a new line for each speaker when several people dictate together.", on: Voices.inDictation) {
+                    Voices.setInDictation($0); state.changes += 1
+                }
+                Switch(title: "In Notes", line: "Divides “Them” into the people in the call, as they speak. Click a voice in the note to name it.", on: Voices.inNotes) {
+                    Voices.setInNotes($0); state.changes += 1
+                }
             }
             if !unnamed.isEmpty {
-                Section("Last Dictation") {
+                Section("New Voices") {
                     ForEach(unnamed, id: \.print) { heard in
                         HStack(spacing: 20) {
                             VoiceprintView(prints: [heard.print]).frame(width: 72, height: 72)
@@ -412,7 +417,7 @@ private struct VoicesPage: View {
                     }
                 }
             } else {
-                Section("Known Voices", line: "The people recognized in your dictations. Only the voiceprint is kept, on this Mac, not the audio.") {
+                Section("Known Voices", line: "The people recognized in your dictations and notes. Only the voiceprint is kept, on this Mac, not the audio.") {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 24), count: 3), spacing: 32) {
                         ForEach(names.book.people, id: \.name) { person in
                             PersonCard(person: person, names: names)

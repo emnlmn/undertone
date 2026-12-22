@@ -37,8 +37,11 @@ final class NoteModel {
     }
 
     var markdown: String {
-        transcript.markdown(title: title, header: MeetingTranscript.Header(started: started, ended: ended))
+        transcript.markdown(title: title, header: .init(started: started, ended: ended, voices: transcript.hasVoices))
     }
+
+    /// The file as it was last written, to see whether the owner has changed it since.
+    fileprivate(set) var written: String?
 
     /// "14 December, 17:42": in the interface's language, not half in the system's.
     private static let titleDate: DateFormatter = {
@@ -51,7 +54,8 @@ final class NoteModel {
 
 /// The Notetaker: the microphone ("You") and the Mac's sound ("Them") as two channels, each cut into sentences by the VAD and
 /// read by Parakeet while they are spoken, as Otai's `hear` does. The note is written to the Notes folder at every sentence, so
-/// nothing is lost if the app stops. No audio is kept.
+/// nothing is lost if the app stops. No audio is kept. With Tell Voices Apart on for notes, "Them" is divided into its voices, a few
+/// seconds after they are heard, and the voices the owner has named are written with their names.
 @MainActor
 final class Notetaker {
     typealias Channel = MeetingTranscript.Channel
@@ -76,6 +80,18 @@ final class Notetaker {
     /// The call of the open note, for capturing its shared screens from any moment of it.
     private var screenCall: CallApps.App?
 
+    /// Whose the others' sentences are.
+    private var voices = CallVoices()
+    /// The voices are being followed: the sentences of the others wait to be told whose they are.
+    private var following = false
+    /// The voices model numbers its voices from 0 each time it begins: those of a second beginning in one note come after.
+    private var voiceBase = -100
+    private var prints: [Int: [Float]] = [:]
+    /// The names the owner gave in this note: no likeness changes them.
+    private var given: [Int: String] = [:]
+    /// False for a recording read from a file, for development: nothing is written.
+    private var keeps = true
+
     private struct Chunk: Sendable {
         var audio: [Float]
         var arrived: Date
@@ -91,6 +107,11 @@ final class Notetaker {
         self.model?.canResume = false
         let model = NoteModel(started: Date())
         run = 0
+        voices = CallVoices()
+        voiceBase = -100
+        prints = [:]
+        given = [:]
+        keeps = true
         open(model, microphone: microphone, call: call)
         return model
     }
@@ -120,12 +141,7 @@ final class Notetaker {
             vad = Task { try await VadManager(config: VadConfig(defaultThreshold: 0.85)) }
         }
 
-        for channel in [Channel.me, .them] {
-            let (stream, feed) = AsyncStream<Chunk>.makeStream()
-            feeds[channel] = feed
-            let base = run * 1_000_000
-            workers.append(Task { await self.listen(channel, stream, started: started, base: base) })
-        }
+        listen(from: started)
 
         let mic = Recorder(keepsSamples: false)
         let meFeed = feeds[.me]!
@@ -158,6 +174,43 @@ final class Notetaker {
         lastCall = call
         if call != nil { model.slides = false }
         capturesScreen(SharedScreen.isOn)
+    }
+
+    private func listen(from started: Date) {
+        let (sound, tell) = AsyncStream<(audio: [Float], at: Int)>.makeStream()
+        for channel in [Channel.me, .them] {
+            let (stream, feed) = AsyncStream<Chunk>.makeStream()
+            feeds[channel] = feed
+            let base = run * 1_000_000
+            workers.append(Task {
+                await self.listen(channel, stream, started: started, base: base, tell: channel == .them ? tell : nil)
+            })
+        }
+        workers.append(Task { await self.follow(sound) })
+    }
+
+    /// Development: a recording as if the others had said it in a call, as fast as it can be read. Nothing is written.
+    func replay(_ samples: [Float]) async -> NoteModel {
+        let model = start(silently: true)
+        var at = 0
+        while at < samples.count {
+            let next = min(samples.count, at + 1600)
+            // The first chunk ends now, so the note must have begun that much earlier.
+            feeds[.them]?.yield(Chunk(audio: Array(samples[at..<next]), arrived: model.started.addingTimeInterval(Double(next) / Engine.sampleRate)))
+            at = next
+        }
+        await stop()
+        return model
+    }
+
+    private func start(silently: Bool) -> NoteModel {
+        let model = NoteModel(started: Date())
+        self.model = model
+        keeps = false
+        theirs = Ring(seconds: 40)
+        vad = Task { try await VadManager(config: VadConfig(defaultThreshold: 0.85)) }
+        listen(from: model.started)
+        return model
     }
 
     /// Starts or stops keeping the call's shared screens in the open note, at any moment of it: from the offer's switch at the
@@ -230,12 +283,14 @@ final class Notetaker {
     /// Writes the note as Markdown in the Notes folder, once it has a line. `target` is a note that may have ended: a picture's
     /// text can arrive after.
     func save(_ target: NoteModel? = nil) {
-        guard let model = target ?? model, !model.transcript.isEmpty || !model.transcript.shots.isEmpty else { return }
+        guard keeps, let model = target ?? model, !model.transcript.isEmpty || !model.transcript.shots.isEmpty else { return }
         let url = model.file ?? Notes.url(for: model.started)
         do {
             try FileManager.default.createDirectory(at: Notes.folder, withIntermediateDirectories: true)
-            try model.markdown.write(to: url, atomically: true, encoding: .utf8)
+            let text = model.markdown
+            try text.write(to: url, atomically: true, encoding: .utf8)
             model.file = url
+            model.written = text
         } catch {
             log.error("Note not written: \(error.localizedDescription, privacy: .public)")
         }
@@ -243,7 +298,8 @@ final class Notetaker {
 
     // MARK: One channel
 
-    private func listen(_ channel: Channel, _ stream: AsyncStream<Chunk>, started: Date, base: Int) async {
+    private func listen(_ channel: Channel, _ stream: AsyncStream<Chunk>, started: Date, base: Int,
+                        tell: AsyncStream<(audio: [Float], at: Int)>.Continuation?) async {
         var settings = Ear.Settings()
         settings.threshold = 0.85  // FluidAudio's Silero on Core ML, its own default
         settings.release = 0.7
@@ -263,6 +319,7 @@ final class Notetaker {
             received += chunk.audio.count
             if channel == .them {
                 theirs.append(chunk.audio, at: at)
+                tell?.yield((chunk.audio, at))
                 if model?.macSound == .waiting, Level.meter(chunk.audio) > 0.05 { model?.macSound = .heard }
             }
             pending += chunk.audio
@@ -283,6 +340,7 @@ final class Notetaker {
         for output in ear.flush() {
             await read(output.after(base), channel, offset: offset ?? 0, reader: reader)
         }
+        tell?.finish()
     }
 
     /// One channel's reading: the sentences already final (or dropped as echo), and whether a partial is being read.
@@ -305,22 +363,141 @@ final class Notetaker {
                 // The others coming back from the speakers are not shown as mine even while they are read.
                 if channel == .me, Echo.isEchoLine(text, theirs: model.transcript.theirs(around: time),
                                                    macShare: macShare(at: offset + start, count: audio.count)) { return }
-                model.transcript.partial(channel, segment: segment, start: time, text: text)
+                model.transcript.partial(channel, segment: segment, start: time, text: text, waits: channel == .them && following)
             }
 
         case .final(let segment, let start, let audio):
             reader.closed.insert(segment)
             guard let model else { return }
             let time = Self.seconds(offset + start)
-            let cleaned = Cleanup.clean((try? await engine.transcribe(audio, quietly: true).text) ?? "")
+            let heard = try? await engine.transcribe(audio, quietly: true)
+            let cleaned = Cleanup.clean(heard?.text ?? "")
             let text = await Smart.polish(cleaned, enabled: Smart.inNotes)
             if channel == .me, isEcho(audio, at: offset + start, text: text, time: time) {
                 model.transcript.remove(.me, segment: segment)
                 log.info("Echo dropped: \(text.count) characters")
                 return
             }
-            model.transcript.final(channel, segment: segment, start: time, text: text)
+            let waits = channel == .them && following
+            model.transcript.final(channel, segment: segment, start: time, text: text, waits: waits)
+            if waits {
+                let words = (heard?.words ?? []).map { Turns.Word($0.text, start: time + $0.start, end: time + $0.end) }
+                if voices.add(segment, words: words, end: time + Self.seconds(audio.count)) { await place(segment) }
+            }
             save()
+        }
+    }
+
+    // MARK: The voices of the others
+
+    /// Gives the others' sound to the voices model while the switch is on, from whenever the model is ready, and their
+    /// sentences the voices it finds.
+    private func follow(_ sound: AsyncStream<(audio: [Float], at: Int)>) async {
+        /// From the model's own count of samples to the note's.
+        var shift: Int?
+        var batch: [Float] = []
+        for await (audio, at) in sound {
+            guard Voices.inNotes || !keeps else {
+                if following { await settle() }
+                shift = nil
+                batch = []
+                continue
+            }
+            if shift == nil {
+                // A new note is a new call; one taken up again goes on with its voices.
+                guard let (position, new) = await Voices.shared.follow(anew: voiceBase < 0) else { continue }
+                if new { voiceBase += 100 }
+                shift = at - position
+                following = true
+            }
+            batch += audio
+            // Every half second is often enough: the model takes 2.5 s at a time.
+            guard batch.count >= Int(Engine.sampleRate / 2) else { continue }
+            if let heard = await Voices.shared.hear(batch) { await take(heard, shift: shift!) }
+            batch = []
+        }
+        guard let shift else { return }
+        if let heard = await Voices.shared.hear(batch) { await take(heard, shift: shift) }
+        if let heard = await Voices.shared.hearOut() { await take(heard, shift: shift) }
+        await settle()
+    }
+
+    private func take(_ heard: Voices.Heard, shift: Int) async {
+        let later = Self.seconds(shift)
+        let spans = heard.spans.map { Turns.Span(voice: voiceBase + $0.voice, start: later + $0.start, end: later + $0.end) }
+        let due = voices.hear(spans, until: later + heard.until)
+        for sentence in due { await place(sentence) }
+        for (voice, print) in heard.prints { prints[voiceBase + voice] = print }
+        if !heard.prints.isEmpty { recognise() }
+        if !due.isEmpty || !heard.prints.isEmpty { save() }
+    }
+
+    private func place(_ sentence: Int) async {
+        var pieces = voices.place(sentence)
+        if pieces.count > 1 {
+            // The sentence was polished whole; cut in two, each part is by itself.
+            for index in pieces.indices {
+                pieces[index].text = await Smart.polish(Cleanup.clean(pieces[index].text), enabled: Smart.inNotes)
+            }
+            pieces.removeAll { $0.text.isEmpty }
+        }
+        model?.transcript.place(segment: sentence, pieces)
+    }
+
+    /// No more is coming about the voices: what still waits is placed with what is known.
+    private func settle() async {
+        for sentence in voices.waiting() { await place(sentence) }
+        following = false
+    }
+
+    private func recognise() {
+        guard let model else { return }
+        let names = VoiceNames.shared.book.names(for: prints.filter { given[$0.key] == nil })
+        model.transcript.names = names.filter { !given.values.contains($0.value) }.merging(given) { $1 }
+    }
+
+    /// The voices of this note heard for long enough to be known again, each with what names it here and in the book.
+    func heardVoices() -> [VoiceNames.Heard] {
+        guard let model else { return [] }
+        let guesses = VoiceNames.shared.book.names(for: prints.filter { model.transcript.names[$0.key] == nil }, guessing: true)
+            .filter { !model.transcript.names.values.contains($0.value) }
+        return model.transcript.voices.enumerated().compactMap { index, item in
+            guard let print = prints[item.voice] else { return nil }
+            let said = model.transcript.lines.filter { $0.voice == item.voice }.map(\.text).max { $0.count < $1.count } ?? ""
+            return .init(number: index + 1, name: model.transcript.names[item.voice], guess: guesses[item.voice], words: said, print: print,
+                         named: { [weak self, weak model] name in
+                             if let model { self?.give(name, to: item.voice, in: model) }
+                         })
+        }
+    }
+
+    /// The owner says who a voice of the note is: written in the note, and known from now on if it spoke for long enough.
+    func name(_ voice: Int, _ name: String, in model: NoteModel) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, model === self.model else { return }
+        if let print = prints[voice], let heard = heardVoices().first(where: { $0.print == print }) {
+            VoiceNames.shared.teach(heard, name)
+        } else {
+            give(name, to: voice, in: model)
+        }
+    }
+
+    private func give(_ name: String, to voice: Int, in model: NoteModel) {
+        guard model === self.model else { return }
+        func label() -> String? { model.transcript.voices.first { $0.voice == voice }?.speaker.label }
+        let before = label()
+        given[voice] = name
+        recognise()
+        // A note that has ended may have been edited since, in another app: then only the labels change in it.
+        guard model.ended != nil, let file = model.file, let now = try? String(contentsOf: file, encoding: .utf8), now != model.written else {
+            save(model)
+            return
+        }
+        guard let before, let after = label() else { return }
+        do {
+            try now.replacingOccurrences(of: "\n**\(before)** · ", with: "\n**\(after)** · ").write(to: file, atomically: true, encoding: .utf8)
+        } catch {
+            log.error("Note not written: \(error.localizedDescription, privacy: .public)")
         }
     }
 

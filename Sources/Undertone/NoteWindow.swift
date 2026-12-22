@@ -14,6 +14,8 @@ final class NoteWindow: NSObject, NSWindowDelegate {
         var copy: () -> Void
         var reveal: () -> Void
         var slides: (Bool) -> Void
+        /// Who a voice of the note is.
+        var name: (Int, String) -> Void
     }
 
     private var window: NSWindow?
@@ -184,7 +186,7 @@ private struct NoteView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(beats.enumerated()), id: \.element.id) { index, beat in
-                        BeatView(beat: beat, current: current)
+                        BeatView(beat: beat, current: current, name: actions.name)
                             .padding(.top, index == 0 ? 0 : beat.opens ? 20 : 6)
                     }
                 }
@@ -310,14 +312,13 @@ private struct NoteView: View {
 private struct BeatView: View {
     let beat: MeetingTranscript.Beat
     let current: String?
+    let name: (Int, String) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             if beat.opens {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(LocalizedStringKey(beat.channel.label))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(beat.channel == .me ? AnyShapeStyle(.primary) : AnyShapeStyle(.tint))
+                    SpeakerName(speaker: beat.speaker, voice: beat.voice, name: name)
                     Text(MeetingTranscript.clock(beat.turnStart))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
@@ -353,6 +354,80 @@ private struct BeatView: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+}
+
+/// Who speaks. A voice of the others is a button: a click asks who it is, with the voices already known to choose from.
+private struct SpeakerName: View {
+    let speaker: MeetingTranscript.Speaker
+    let voice: Int?
+    let name: (Int, String) -> Void
+    @State private var asking = false
+    @State private var written = ""
+    @State private var hovering = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        if let voice {
+            Button { asking = true } label: {
+                label.underline(hovering || asking)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.tint)
+            .onHover { hovering = $0 }
+            .help("Name This Voice")
+            .popover(isPresented: $asking, arrowEdge: .bottom) { question(voice) }
+        } else {
+            label.foregroundStyle(speaker == .me ? AnyShapeStyle(.primary) : AnyShapeStyle(.tint))
+        }
+    }
+
+    private var label: Text {
+        let text = switch speaker {
+        case .me: Text("You")
+        case .them: Text("Them")
+        case .voice(let number): Text("Voice \(number)")
+        case .named(let name): Text(verbatim: name)
+        }
+        return text.font(.subheadline.weight(.semibold))
+    }
+
+    private var known: [String] {
+        VoiceNames.shared.book.people.map(\.name).filter { speaker != .named($0) }
+    }
+
+    private func question(_ voice: Int) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Who is speaking?").font(.headline)
+            TextField("Name", text: $written)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 200)
+                .focused($focused)
+                .onSubmit { choose(written, voice) }
+            if !known.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(known.prefix(6), id: \.self) { person in
+                        Button { choose(person, voice) } label: {
+                            Label { Text(verbatim: person) } icon: { Image(systemName: "person.wave.2") }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.vertical, 3)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .onAppear {
+            if case .named(let name) = speaker { written = name } else { written = "" }
+            focused = true
+        }
+    }
+
+    private func choose(_ person: String, _ voice: Int) {
+        asking = false
+        if !person.trimmingCharacters(in: .whitespaces).isEmpty { name(voice, person) }
     }
 }
 

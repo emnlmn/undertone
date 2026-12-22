@@ -9,7 +9,7 @@ import UndertoneCore
 final class VoiceNames {
     static let shared = VoiceNames()
 
-    /// A voice of the last dictation that can be named.
+    /// A voice of the last dictation, or of the last note, that can be named.
     struct Heard {
         var number: Int
         var name: String?
@@ -18,6 +18,8 @@ final class VoiceNames {
         /// The longest thing it said, to tell whose it is.
         var words: String
         var print: [Float]
+        /// Where else the name goes: the note the voice was heard in.
+        var named: (@MainActor (String) -> Void)?
     }
 
     /// The names could not be written to disk.
@@ -70,10 +72,13 @@ final class VoiceNames {
     func teach(_ heard: Heard, _ name: String) {
         change { $0.add(heard.print, as: name) }
         // The name as the book has it: "anna" typed for a known "Anna".
-        if let index = last.firstIndex(where: { $0.print == heard.print }) {
-            last[index].name = book.people.first { $0.name.compare(name, options: .caseInsensitive) == .orderedSame }?.name
-        }
+        let known = book.people.first { $0.name.compare(name, options: .caseInsensitive) == .orderedSame }?.name ?? name
+        if let index = last.firstIndex(where: { $0.print == heard.print }) { last[index].name = known }
+        heard.named?(known)
     }
+
+    /// The voices of a note that has ended, to be named as those of a dictation are.
+    func heard(_ voices: [Heard]) { last = voices }
 
     func rename(_ person: String, to name: String) {
         change { $0.rename(person, to: name) }

@@ -1,13 +1,12 @@
 import Foundation
 
 /// What a note heard, line by line: the owner on the microphone ("You") and the Mac's sound ("Them"). A line is replaced by its
-/// partials while its sentence is open and fixed by its final; an echo is taken out. Pure.
+/// partials while its sentence is open and fixed by its final; an echo is taken out. When the voices of the others are told
+/// apart, each of their lines has a voice, and a voice may have a name. Pure.
 public struct MeetingTranscript: Sendable, Equatable {
     public enum Channel: String, Sendable, Equatable, Codable {
         case me
         case them
-
-        public var label: String { self == .me ? "You" : "Them" }
     }
 
     public struct Line: Sendable, Equatable, Identifiable {
@@ -17,13 +16,42 @@ public struct MeetingTranscript: Sendable, Equatable {
         public var start: Double
         public var text: String
         public var final: Bool
+        /// Whose it is among the others, by the voices model's number; nil when not known.
+        public var voice: Int?
+        /// The voices model has not come this far yet.
+        public var waits = false
+        /// A sentence two voices share is cut in parts, from 0.
+        var part = 0
 
-        public var id: String { "\(channel.rawValue)-\(segment)" }
+        public var id: String { "\(channel.rawValue)-\(segment)" + (part > 0 ? ".\(part)" : "") }
+    }
+
+    /// Who a turn is by, as the note writes it.
+    public enum Speaker: Sendable, Equatable {
+        case me
+        /// The others, not told apart; or the only one of them.
+        case them
+        /// One of several others, numbered from 1 as they are heard.
+        case voice(Int)
+        case named(String)
+
+        /// As the file has it, in English whatever the interface's language.
+        public var label: String {
+            switch self {
+            case .me: "You"
+            case .them: "Them"
+            case .voice(let number): "Voice \(number)"
+            case .named(let name): name
+            }
+        }
     }
 
     /// Consecutive lines of one speaker, read as one turn.
     public struct Turn: Sendable, Equatable, Identifiable {
         public var channel: Channel
+        public var speaker: Speaker
+        /// The voices model's number of who speaks, to give it a name.
+        public var voice: Int?
         public var start: Double
         public var lines: [Line]
         public var id: String { lines[0].id }
@@ -47,13 +75,18 @@ public struct MeetingTranscript: Sendable, Equatable {
 
     public private(set) var lines: [Line] = []
     public private(set) var shots: [Shot] = []
+    /// The names of the voices, by the voices model's number.
+    public var names: [Int: String] = [:]
+    /// The number each voice is written with: it keeps it, whatever is found out later.
+    private var numbers: [Int: Int] = [:]
 
     public init() {}
 
     public var isEmpty: Bool { !lines.contains { $0.final } }
 
     /// A partial: the open sentence's text so far. Ignored once the line is final.
-    public mutating func partial(_ channel: Channel, segment: Int, start: Double, text: String) {
+    /// `waits`: the voices model will say whose it is.
+    public mutating func partial(_ channel: Channel, segment: Int, start: Double, text: String, waits: Bool = false) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if let index = index(channel, segment) {
             guard !lines[index].final else { return }
@@ -61,15 +94,47 @@ public struct MeetingTranscript: Sendable, Equatable {
             return
         }
         guard !text.isEmpty else { return }
-        insert(Line(channel: channel, segment: segment, start: start, text: text, final: false))
+        insert(Line(channel: channel, segment: segment, start: start, text: text, final: false, waits: waits))
     }
 
     /// The sentence's last reading. Empty text takes the line out.
-    public mutating func final(_ channel: Channel, segment: Int, start: Double, text: String) {
+    public mutating func final(_ channel: Channel, segment: Int, start: Double, text: String, waits: Bool = false) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let index = index(channel, segment) { lines.remove(at: index) }
+        remove(channel, segment: segment)
         guard !text.isEmpty else { return }
-        insert(Line(channel: channel, segment: segment, start: start, text: text, final: true))
+        insert(Line(channel: channel, segment: segment, start: start, text: text, final: true, waits: waits))
+    }
+
+    /// Whose a sentence of the others is. One voice leaves its text as it was read; several take its place, each with its own
+    /// part. None is a sentence nobody was recognised in.
+    public mutating func place(segment: Int, _ pieces: [CallVoices.Piece]) {
+        guard let index = index(.them, segment), lines[index].final else { return }
+        for piece in pieces where numbers[piece.voice] == nil { numbers[piece.voice] = numbers.count + 1 }
+        let whole = lines.filter { $0.channel == .them && $0.segment == segment }
+        if pieces.count <= 1, whole.count == 1 {
+            lines[index].voice = pieces.first?.voice
+            lines[index].waits = false
+            return
+        }
+        guard !pieces.isEmpty else { return }
+        remove(.them, segment: segment)
+        for (part, piece) in pieces.enumerated() {
+            insert(Line(channel: .them, segment: segment, start: piece.start, text: piece.text, final: true, voice: piece.voice, part: part))
+        }
+    }
+
+    /// Whether the others were told apart, or one of them recognised: the note's labels are then more than You and Them.
+    public var hasVoices: Bool { turns.contains { $0.speaker != .me && $0.speaker != .them } }
+
+    /// The voices heard, as they are written, in the order of their numbers.
+    public var voices: [(voice: Int, speaker: Speaker)] {
+        numbers.sorted { $0.value < $1.value }.map { ($0.key, speaker(of: $0.key)) }
+    }
+
+    private func speaker(of voice: Int) -> Speaker {
+        if let name = names[voice] { return .named(name) }
+        guard numbers.count > 1, let number = numbers[voice] else { return .them }
+        return .voice(number)
     }
 
     /// A picture of the shared screen, in its place by time.
@@ -125,6 +190,8 @@ public struct MeetingTranscript: Sendable, Equatable {
     /// stretch with no sentence.
     public struct Beat: Sendable, Equatable, Identifiable {
         public var channel: Channel
+        public var speaker: Speaker
+        public var voice: Int?
         /// The turn's start: shown over the turn's first stretch only.
         public var turnStart: Double
         /// Whether it opens its turn.
@@ -141,7 +208,7 @@ public struct MeetingTranscript: Sendable, Equatable {
         var out: [Beat] = []
         var pending = shots[...]
         for turn in turns {
-            var beat = Beat(channel: turn.channel, turnStart: turn.start, opens: true, shots: [], lines: [])
+            var beat = Beat(channel: turn.channel, speaker: turn.speaker, voice: turn.voice, turnStart: turn.start, opens: true, shots: [], lines: [])
             for line in turn.lines {
                 var before: [Shot] = []
                 while let shot = pending.first, shot.start < line.start {
@@ -150,7 +217,7 @@ public struct MeetingTranscript: Sendable, Equatable {
                 }
                 if !before.isEmpty, !beat.lines.isEmpty {
                     out.append(beat)
-                    beat = Beat(channel: turn.channel, turnStart: turn.start, opens: false, shots: [], lines: [])
+                    beat = Beat(channel: turn.channel, speaker: turn.speaker, voice: turn.voice, turnStart: turn.start, opens: false, shots: [], lines: [])
                 }
                 beat.shots += before
                 beat.lines.append(line)
@@ -159,15 +226,15 @@ public struct MeetingTranscript: Sendable, Equatable {
         }
         if !pending.isEmpty {
             let last = out.last
-            out.append(Beat(channel: last?.channel ?? .them, turnStart: last?.turnStart ?? 0, opens: false,
-                            shots: Array(pending), lines: []))
+            out.append(Beat(channel: last?.channel ?? .them, speaker: last?.speaker ?? .them, voice: last?.voice,
+                            turnStart: last?.turnStart ?? 0, opens: false, shots: Array(pending), lines: []))
         }
         return out
     }
 
     /// Takes a line out: it was an echo.
     public mutating func remove(_ channel: Channel, segment: Int) {
-        if let index = index(channel, segment) { lines.remove(at: index) }
+        lines.removeAll { $0.channel == channel && $0.segment == segment }
     }
 
     /// What the others said within `seconds` of `time`, for the echo's second net. A line starts up to 15 s (the longest
@@ -179,10 +246,16 @@ public struct MeetingTranscript: Sendable, Equatable {
     public var turns: [Turn] {
         var turns: [Turn] = []
         for line in lines {
-            if let last = turns.last, last.channel == line.channel {
+            let last = turns.last
+            // Until its voice is known, a sentence of the others goes on with the one speaking: most of the time it is them.
+            let follows = line.waits && last?.channel == .them
+            let speaker: Speaker = line.channel == .me ? .me
+                : follows ? last!.speaker : line.voice.map { self.speaker(of: $0) } ?? .them
+            if let last, last.channel == line.channel, last.speaker == speaker {
                 turns[turns.count - 1].lines.append(line)
+                if last.voice == nil { turns[turns.count - 1].voice = line.voice }
             } else {
-                turns.append(Turn(channel: line.channel, start: line.start, lines: [line]))
+                turns.append(Turn(channel: line.channel, speaker: speaker, voice: line.voice, start: line.start, lines: [line]))
             }
         }
         return turns
@@ -195,22 +268,26 @@ public struct MeetingTranscript: Sendable, Equatable {
         /// Nil while the note is being taken, and in a note whose app stopped before it ended.
         public var ended: Date?
         public var timeZone: TimeZone
+        /// The labels are more than You and Them: a voice's number, or a name.
+        public var voices: Bool
 
-        public init(started: Date, ended: Date?, timeZone: TimeZone = .current) {
+        public init(started: Date, ended: Date?, timeZone: TimeZone = .current, voices: Bool = false) {
+            self.voices = voices
             self.started = started
             self.ended = ended
             self.timeZone = timeZone
         }
 
-        /// The version of the note's layout, for a program that imports notes: raised when what it reads changes.
-        public static let format = 1
+        /// The version of the note's layout, for a program that imports notes: raised when what it reads changes. 1 has only
+        /// You and Them as labels; 2 also "Voice 2" and names.
+        public var format: Int { voices ? 2 : 1 }
 
         /// `format`, `status: recording` or `status: ended`, the times in ISO 8601 with their offset, the duration in whole seconds.
         public var yaml: String {
             let f = ISO8601DateFormatter()
             f.timeZone = timeZone
             f.formatOptions = [.withInternetDateTime]
-            var out = "---\nformat: \(Self.format)\n"
+            var out = "---\nformat: \(format)\n"
             out += "status: \(ended == nil ? "recording" : "ended")\n"
             out += "started: \(f.string(from: started))\n"
             if let ended {
@@ -236,7 +313,7 @@ public struct MeetingTranscript: Sendable, Equatable {
         }
         for turn in final.turns {
             pictures(before: turn.start)
-            out += "\n**\(turn.channel.label)** · \(Self.clock(turn.start))\n"
+            out += "\n**\(turn.speaker.label)** · \(Self.clock(turn.start))\n"
             out += turn.lines.map(\.text).joined(separator: " ") + "\n"
         }
         pictures(before: .infinity)
