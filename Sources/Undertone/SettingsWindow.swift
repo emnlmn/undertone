@@ -172,6 +172,17 @@ private struct SettingsView: View {
             }
             Spacer()
             VoicesStatus(status: Voices.status)
+                .padding(.bottom, 10)
+            // Whose settings these are: the window has no title.
+            HStack(spacing: 10) {
+                MarkView(fill: 1, size: 16)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: "Undertone").font(.system(size: 13, weight: .semibold))
+                    Text("Version \(Updates.currentVersion)").font(.system(size: 12)).foregroundStyle(Style.dim)
+                }
+            }
+            .padding(.leading, 10)
+            .accessibilityElement(children: .combine)
         }
         .padding(.top, 56)
         .padding(.bottom, 24)
@@ -297,10 +308,6 @@ private struct GeneralPage: View {
                     changed()
                 }
                 Choice(title: "Welcome", line: "Review permissions and basic shortcuts.", button: "Show") { controller.showWelcome() }
-            }
-            HStack(spacing: 10) {
-                MarkView(fill: 1, size: 16)
-                Text("Version \(Updates.currentVersion)").font(.system(size: 13)).foregroundStyle(Style.dim)
             }
         }
     }

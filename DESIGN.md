@@ -123,7 +123,8 @@ inside a window has a shadow.
   numbers: the same voice, the same figure. It draws itself once from the middle; under the pointer a wave leaves the centre
   and crosses the rings, as a voice does. Still otherwise. Three to a row, 128 wide, with only the name under it: no box
   until the name is pointed at, and "…" with the rest at the corner, there with the pointer. It is never decoration for something that is not that voice.
-- **Voices model on its way (Settings):** at the foot of the list, under every page: four rings that never settle, lit from
+- **Whose window it is (Settings):** at the foot of the list, the mark, "Undertone" and the version.
+- **Voices model on its way (Settings):** just above it, under every page, in a place kept for it: four rings that never settle, lit from
   the middle out as it downloads, crossed by a wave as it is prepared, still for 2 s once ready, then gone. What a page says
   never changes with it, so nothing moves under the pointer.
 - **Settings' descriptions:** one line under every setting and section that its name does not explain: what it does, verb
