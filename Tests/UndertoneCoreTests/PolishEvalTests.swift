@@ -277,7 +277,7 @@ extension PolishCase: CustomTestStringConvertible {
         ("Ci vediamo alle 5, anzi alle 6.", true),
         ("Agenda: budget.", true),
         ("Servono il report, le slide e il budget.", true),
-        ("Ho chiamato Marco e Giulia per la cena.", false),
+        ("Ho chiamato Marco e Sara per la cena.", false),
     ])
     func callsTheModelOnlyWhenItCanHelp(text: String, needed: Bool) {
         #expect(Polish.needsModel(text) == needed)
@@ -311,8 +311,8 @@ extension PolishCase: CustomTestStringConvertible {
          "Before Friday we need to:\n- Fix the login bug\n- Update the pricing page\n- Email the beta users"),
         ("In valigia metti il costume, la crema solare, gli occhiali e un libro.", "In valigia metti il costume",
          "In valigia metti:\n- Il costume\n- La crema solare\n- Gli occhiali\n- Un libro"),
-        ("Ricordami di chiamare il dentista, pagare la bolletta e comprare il regalo per Giulia.", "chiamare il dentista",
-         "Ricordami di:\n- Chiamare il dentista\n- Pagare la bolletta\n- Comprare il regalo per Giulia"),
+        ("Ricordami di chiamare il dentista, pagare la bolletta e comprare il regalo per Sara.", "chiamare il dentista",
+         "Ricordami di:\n- Chiamare il dentista\n- Pagare la bolletta\n- Comprare il regalo per Sara"),
         ("Per la riunione servono il report trimestrale, le slide del lancio e il budget aggiornato.", "report trimestrale",
          "Per la riunione servono:\n- Il report trimestrale\n- Le slide del lancio\n- Il budget aggiornato"),
     ])

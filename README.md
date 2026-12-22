@@ -36,6 +36,7 @@ Hold **fn**, speak, release. The text is typed where your cursor is: Mail, Slack
 - Punctuation and capitals are added for you.
 - 25 languages, detected automatically. You can switch language between sentences.
 - Fillers ("uh", "ehm") and repeated words are removed.
+- Put your microphones in order once: the first one connected is used.
 - A custom vocabulary keeps names and product terms spelled right.
 - Every dictation is kept in a history in the menu.
 
@@ -186,7 +187,7 @@ The binary takes a few flags for checking things without the full app:
 | `--transcribe <audio file>` | Loads the model, prints the text of the file, exits |
 | `--note <audio file>` | Prints the note of that recording, as if the others had said it in a call, with their voices told apart; writes no file |
 | `--voices <audio file> [earlier file]` | Prints the file as a dictation with Tell Voices Apart writes it, and the time it takes; names the voices of the earlier file for that run |
-| `--microphones` | Lists the inputs and the one a dictation would use |
+| `--microphones` | Lists the microphones in your order and the one a dictation would use |
 | `--preview <state>` | Holds the island in one state: `hold`, `handsfree`, `writing`, `done`, `note`, `offer`… |
 | `--onboarding <step> [model state]` | Opens the welcome at one step: `voice`, `name`, `everywhere`, `done`; `--fresh` or `--locked` as if permissions were missing, `--voice <audio file>` as if it were being said |
 | `make fresh`, `make fresh-back` | Tries the welcome as on a new Mac, with the settings put aside and the two permissions taken back; then puts the settings back. Notes, dictations and voices stay |

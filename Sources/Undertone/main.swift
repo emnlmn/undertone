@@ -155,15 +155,16 @@ if let flag = CommandLine.arguments.firstIndex(of: "--shared-screen"), CommandLi
     RunLoop.main.run()
 }
 
-// `Undertone --microphones`: the inputs Core Audio lists, the default, the lid, and the one a dictation would use.
+// `Undertone --microphones`: the list in the owner's order, the lid, and the one a dictation would use.
 if CommandLine.arguments.contains("--microphones") {
-    let defaultID = Microphones.defaultInput()
-    for input in Microphones.inputs() {
-        let marks = [input.id == defaultID ? "default" : nil, input.device.builtIn ? "built-in" : nil, input.device.virtual ? "virtual" : nil]
-        print("\(input.name)  [\(marks.compactMap { $0 }.joined(separator: ", "))]")
+    let order = MicrophoneOrder.shared
+    let current = order.current()
+    for (index, microphone) in order.priority.microphones.enumerated() {
+        let status = order.priority.status(of: microphone, connected: order.connected, lidClosed: order.lidClosed)
+        print("\(index + 1). \(microphone.name)  [\(microphone.kind), \(status)]")
     }
-    print("lid closed: \(Microphones.lidClosed())")
-    print("dictation uses: \(Microphones.current()?.name ?? "none")")
+    print("lid closed: \(order.lidClosed)")
+    print("dictation uses: \(current?.name ?? "none")")
     exit(0)
 }
 

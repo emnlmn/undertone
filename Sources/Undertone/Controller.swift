@@ -85,6 +85,8 @@ final class Controller {
         menu = StatusMenu(controller: self)
         Smart.warmUp()
         Voices.apply()
+        // From the start, so a microphone plugged in at any time is in the list.
+        MicrophoneOrder.shared.refresh()
         VoiceNames.shared.onProblem = { [weak self] why in
             self?.overlay.banner(String(localized: "The voices could not be saved"), detail: why, for: 8)
         }
@@ -148,7 +150,7 @@ final class Controller {
         loadModel()
     }
 
-    func showSettings() { settings.show() }
+    func showSettings(_ page: SettingsWindow.Page? = nil) { settings.show(page) }
 
     /// The welcome again, from Settings; or, with `--onboarding`, at one of its steps for a screenshot.
     func showWelcome(at step: Onboarding.Step = .voice) {
@@ -477,10 +479,10 @@ final class Controller {
             }
         case "guess":
             overlay.askNames([.init(id: 1, words: "Allora, la pagina iniziale di un fascicolo", name: "Emanuele", guess: "Emanuele"),
-                              .init(id: 2, words: "Sì, per quanto riguarda le dichiarazioni", name: "Giulia", guess: "Giulia")],
+                              .init(id: 2, words: "Sì, giovedì va bene anche per me", name: "Sara", guess: "Sara")],
                              for: 60, save: { print("saved", $0) }, decline: {})
-        case "settings", "settings-dictation", "settings-voices":
-            settings.show(state == "settings" ? .general : state == "settings-dictation" ? .dictation : .voices, front: false)
+        case "settings", "settings-microphones", "settings-dictation", "settings-voices":
+            settings.show(SettingsWindow.Page(rawValue: String(state.dropFirst("settings-".count))) ?? .general, front: false)
         case "settings-loading", "settings-preparing", "settings-failed":
             Voices.status.freeze(state == "settings-loading" ? .downloading(0.62) : state == "settings-preparing" ? .preparing : .failed)
             settings.show(.voices, front: false)

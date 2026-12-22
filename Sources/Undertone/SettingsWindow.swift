@@ -4,16 +4,17 @@ import ServiceManagement
 import SwiftUI
 import UndertoneCore
 
-/// The settings: one window of the island's paper, three pages, no Save. A change is made the moment it is chosen. Everything
-/// works from the keyboard: ⌘1, ⌘2, ⌘3 for the pages, Tab through a page, Space for a switch, Esc or ⌘W to close.
+/// The settings: one window of the island's paper, four pages, no Save. A change is made the moment it is chosen. Everything
+/// works from the keyboard: ⌘1 to ⌘4 for the pages, Tab through a page, Space for a switch, Esc or ⌘W to close.
 @MainActor
 final class SettingsWindow: NSObject, NSWindowDelegate {
     enum Page: String, CaseIterable {
-        case general, dictation, voices
+        case general, microphones, dictation, voices
 
         var title: String {
             switch self {
             case .general: String(localized: "General")
+            case .microphones: String(localized: "Microphones")
             case .dictation: String(localized: "Dictation and Notes")
             case .voices: String(localized: "Voices")
             }
@@ -22,7 +23,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         var symbol: String {
             switch self {
             case .general: "gearshape.fill"
-            case .dictation: "mic.fill"
+            case .microphones: "mic.fill"
+            case .dictation: "waveform"
             case .voices: "person.wave.2.fill"
             }
         }
@@ -64,11 +66,13 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         } else {
             window.orderFrontRegardless()
         }
-        unfocus()
+        settle()
     }
 
-    /// AppKit gives the keyboard to the first control of a page, which may be a person's name: nothing has it until Tab or a click.
-    private func unfocus() {
+    /// What each page needs as it comes. AppKit gives the keyboard to the first control of a page, which may be a person's name:
+    /// nothing has it until Tab or a click. Where rows are dragged, the paper must not drag the window with them.
+    private func settle() {
+        window?.isMovableByWindowBackground = state.page != .microphones
         DispatchQueue.main.async { [weak self] in self?.window?.makeFirstResponder(nil) }
     }
 
@@ -89,8 +93,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         window.delegate = self
         let host = NSHostingView(rootView: SettingsView(controller: controller, state: state) { [weak self] in
             self?.window?.performClose(nil)
-        } unfocus: { [weak self] in
-            self?.unfocus()
+        } settle: { [weak self] in
+            self?.settle()
         })
         // The page runs under the clear title bar: without this the window grows by its height.
         host.safeAreaRegions = []
@@ -104,6 +108,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         timer = nil
         // A name half written is kept: the field gives up the keyboard, which saves it.
         window?.makeFirstResponder(nil)
+        if state.page == .microphones { MicrophoneOrder.shared.seen() }
     }
 }
 
@@ -115,7 +120,7 @@ private struct SettingsView: View {
     let controller: Controller
     let state: SettingsWindow.State
     let close: () -> Void
-    let unfocus: () -> Void
+    let settle: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var lit
 
@@ -146,7 +151,7 @@ private struct SettingsView: View {
         .foregroundStyle(.white)
         .tint(Style.light)
         .background { shortcuts }
-        .onChange(of: state.page) { unfocus() }
+        .onChange(of: state.page) { settle() }
     }
 
     private var sidebar: some View {
@@ -196,6 +201,7 @@ private struct SettingsView: View {
     @ViewBuilder private var page: some View {
         switch state.page {
         case .general: GeneralPage(controller: controller, state: state)
+        case .microphones: MicrophonesPage(order: MicrophoneOrder.shared, state: state)
         case .dictation: DictationPage(controller: controller, state: state)
         case .voices: VoicesPage(names: VoiceNames.shared, state: state)
         }
@@ -283,14 +289,7 @@ private struct GeneralPage: View {
         // Read here, in the page: read by the window alone, SwiftUI finds the page's inputs unchanged and leaves it as it was.
         let _ = state.changes
         Group {
-            Section("Your Voice", line: "The microphone, language, and words used to transcribe what you say.") {
-                Choice(title: "Microphone", line: "Automatic follows the input selected in macOS, except the built-in one of a closed MacBook.", value: microphone) {
-                    pick(String(localized: "Automatic"), Microphones.chosenUID == nil) { Microphones.chosenUID = nil }
-                    Divider()
-                    ForEach(Microphones.inputs(), id: \.device.uid) { input in
-                        pick(input.name, Microphones.chosenUID == input.device.uid) { Microphones.chosenUID = input.device.uid }
-                    }
-                }
+            Section("Your Voice", line: "The language and words used to transcribe what you say.") {
                 Choice(title: "Spoken Language", line: "Detected automatically. Choose one only if it gets confused with a similar language.",
                        value: SpokenLanguage.chosen.map(SpokenLanguage.name) ?? String(localized: "Automatic")) {
                     pick(String(localized: "Automatic"), SpokenLanguage.chosen == nil) { SpokenLanguage.chosen = nil }
@@ -315,15 +314,33 @@ private struct GeneralPage: View {
         }
     }
 
-    /// "Automatic (MacBook Pro Microphone)", so it is plain which one that is now.
-    private var microphone: String {
-        let inputs = Microphones.inputs()
-        if let uid = Microphones.chosenUID, let chosen = inputs.first(where: { $0.device.uid == uid }) { return chosen.name }
-        return String(localized: "Automatic") + (Microphones.current().map { " (\($0.name))" } ?? "")
-    }
-
     private func pick(_ title: String, _ on: Bool, _ run: @escaping () -> Void) -> some View {
         Toggle(title, isOn: Binding(get: { on }, set: { _ in run(); changed() }))
+    }
+}
+
+private struct MicrophonesPage: View {
+    let order: MicrophoneOrder
+    let state: SettingsWindow.State
+
+    var body: some View {
+        Group {
+            if order.priority.microphones.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("No microphones").font(.system(size: 17, weight: .semibold))
+                    Text("Connect one and it shows up here.").font(.system(size: 14)).foregroundStyle(Style.dim)
+                }
+            } else {
+                Section("Priority", line: "Records from the highest one connected. Drag to reorder, or use **⌥↑** and **⌥↓**.") {
+                    MicrophoneList(order: order)
+                }
+            }
+        }
+        .onAppear { order.refresh() }
+        // The lid, which nothing announces.
+        .onChange(of: state.changes) { order.refresh() }
+        // The newcomers have been seen.
+        .onDisappear { order.seen() }
     }
 }
 

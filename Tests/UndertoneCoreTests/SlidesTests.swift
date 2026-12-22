@@ -131,7 +131,7 @@ import Testing
     @Test func aGridOfParticipantsIsNotShared() {
         #expect(!Slides.looksShared(.init(faces: [0.12, 0.11, 0.1, 0.12], lines: ["Sara", "Marco", "Luca", "You"])))
         // Cameras off: names alone.
-        let names = ["Sara Rossi", "Marco Bianchi", "Luca Verdi", "Giulia Neri", "Paolo Gallo", "Anna Conti", "You"]
+        let names = ["Sara Rossi", "Marco Bianchi", "Luca Verdi", "Sara Neri", "Paolo Gallo", "Anna Conti", "You"]
         #expect(!Slides.looksShared(.init(faces: [], lines: names)))
     }
 

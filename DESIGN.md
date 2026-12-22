@@ -113,11 +113,17 @@ inside a window has a shadow.
   words: until then the sentence goes on with the one speaking, so the text is never held back.
 - **Slides in the note's toolbar:** one plain button with two states, like a card's switch: off an empty frame and the
   word in grey, on the frame full and the word in `on` green. No switch inside a button, no green fill.
-- **Settings (paper, 840 × 660):** three pages beside a list of 15, 42 tall, whose light slides to the one open; no Save, a
+- **Settings (paper, 840 × 660):** four pages beside a list of 15, 42 tall, whose light slides to the one open; no Save, a
   change is made as it is chosen. Title 28, section 17, row 14 with a `dim` line of 13 where the name is not enough. Every
   section has a name and is held together by space alone: 20 inside it, 44 between two, never boxes or hairlines. A switch
   is 42 × 24: off an outline, on a full `on` track with the knob cut out in `paper`; only the switch takes the click, and
   the row never lights. Lists and buttons are the welcome's quiet pills, a little lighter under the pointer. Names are changed in place.
+- **Microphone priority (Settings, Microphones):** one list, best first, connected or not: 56 tall rows 4 apart, 12 round,
+  with the place in the list, the symbol of the kind, the name and one line of state. The one in use has the warm light of
+  the chosen page, which slides to whoever takes over. A row is dragged from anywhere on it: it lifts, solid, at 1.02 with the
+  one soft shadow; the others make room, the trackpad ticks at each place, and the light already shows who would win. Under
+  Reduce Motion nothing scales or travels far, only fades. What cannot hear is dim, never red or green. A microphone that
+  comes sends one ring out of its symbol.
 - **Voiceprint, a body:** a person's voice is a solid form that its own 192 numbers push out and dig in: the same voice, the same
   form. It is engraved in `light` with fine threads, rings round its first pole: thick where the light falls from the upper left,
   almost gone in the shade, as on a banknote. The weight of the line does the shading: no gradient, no glass, no second colour.

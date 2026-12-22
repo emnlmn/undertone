@@ -57,8 +57,8 @@ public enum PolishEval {
               "Le priorità sono due:\n- Chiudere il contratto con Acme\n- Assumere un designer"),
         .init(.list, "Things to pack: passport, charger, and sunscreen.",
               "Things to pack:\n- Passport\n- Charger\n- Sunscreen"),
-        .init(.list, "Ricordami di chiamare il dentista, pagare la bolletta e comprare il regalo per Giulia.",
-              "Ricordami di:\n- Chiamare il dentista\n- Pagare la bolletta\n- Comprare il regalo per Giulia"),
+        .init(.list, "Ricordami di chiamare il dentista, pagare la bolletta e comprare il regalo per Sara.",
+              "Ricordami di:\n- Chiamare il dentista\n- Pagare la bolletta\n- Comprare il regalo per Sara"),
         .init(.list, "I passaggi sono: primo, apri il file. Secondo, modifica il titolo. Terzo, salva.",
               "I passaggi sono:\n1. Apri il file\n2. Modifica il titolo\n3. Salva"),
     ]
@@ -77,7 +77,7 @@ public enum PolishEval {
         .init(.keep, "Ieri ho visto Marco, Luca e Anna al bar."),
         .init(.keep, "Il primo giorno siamo andati al mare, il secondo in montagna."),
         .init(.keep, "I had coffee, a croissant and a long talk with Sara."),
-        .init(.keep, "Ho chiamato Marco e Giulia per la cena."),
+        .init(.keep, "Ho chiamato Marco e Sara per la cena."),
         .init(.keep, "Il mio numero è 347 123 4567."),
         .init(.keep, "Preferisco il rosso, il blu non mi piace."),
         .init(.keep, "First of all, thank you for coming."),
@@ -197,7 +197,7 @@ public enum ListLayout {
         ranges[0] = extendOverDeterminer(ranges[0], in: text, notBefore: text.startIndex)
         var intro = String(text[..<ranges[0].lowerBound])
         if dropCountingTail(&intro) { numbered = true }
-        // Two things in a sentence ("prima mangiamo, poi andiamo al cinema", "Marco e Giulia") are a list only when the
+        // Two things in a sentence ("prima mangiamo, poi andiamo al cinema", "Marco e Sara") are a list only when the
         // speaker announced them with a colon.
         guard ranges.count >= 3 || intro.trimmingCharacters(in: .whitespaces).hasSuffix(":") else { return nil }
         return format(intro: intro, items: ranges.map { String(text[$0]) }, numbered: numbered)

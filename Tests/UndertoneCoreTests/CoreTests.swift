@@ -7,13 +7,13 @@ import Testing
         let text = """
             # a comment
             Kubernetes
-              Giulia Ferrari  # who approves releases
+              Sara Ferrari  # who approves releases
 
             kubernetes
             AI
             Otai
             """
-        #expect(Vocabulary.parse(text) == ["Kubernetes", "Giulia Ferrari", "Otai"])
+        #expect(Vocabulary.parse(text) == ["Kubernetes", "Sara Ferrari", "Otai"])
     }
 
     @Test func theTemplateHoldsNoTerm() {

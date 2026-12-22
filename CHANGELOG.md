@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0 · December 22, 2026
+
+- **Who said what.** Undertone tells voices apart, in your notes and when several people dictate together. Name a voice once and it is recognized the next time. Only its voiceprint is kept, on your Mac, never the sound. Turn it on in Settings, under Voices.
+- **Your voice takes shape.** Every voice you name is drawn as a form of its own, sculpted from its voiceprint: the same voice, the same form.
+- **A new welcome.** Hold fn, speak, and watch your voice take shape. Then try a first dictation.
+- **A Settings window.** Four pages: General, Dictation and Notes, Microphones, Voices.
+- **Microphone priority.** Put your microphones in order in Settings, under Microphones, and Undertone uses the first one connected. It takes the place of Automatic and of the single choice.
+- **Paste again.** ⌥V pastes your last dictation, in any app.
+- Clearer texts in Italian.
+- A website: [emnlmn.github.io/undertone](https://emnlmn.github.io/undertone/).
+
 ## 0.4.3 · December 18, 2026
 
 - **Text Preview.** While you dictate, what you say appears above the cursor, so you can see it is understood before it is typed. You can turn it off in Settings, under Dictation.

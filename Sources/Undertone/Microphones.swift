@@ -1,33 +1,19 @@
 import CoreAudio
 import Foundation
 import IOKit
+import Observation
 import UndertoneCore
 
-/// The Mac's microphones, from Core Audio, and the one a dictation uses (`MicrophoneChoice`).
+/// The Mac's microphones, from Core Audio. Which one a dictation uses is the owner's list (`MicrophoneOrder`).
 enum Microphones {
     struct Input: Equatable {
         var id: AudioDeviceID
-        var device: MicrophoneChoice.Device
+        var device: MicrophonePriority.Microphone
         var name: String { device.name }
     }
 
-    private static let chosenKey = "microphoneUID"
-
-    /// The owner's choice from the menu; nil is Automatic.
-    static var chosenUID: String? {
-        get { UserDefaults.standard.string(forKey: chosenKey) }
-        set { UserDefaults.standard.set(newValue, forKey: chosenKey) }
-    }
-
     /// The microphone the next dictation records from.
-    static func current() -> Input? {
-        let inputs = inputs()
-        let defaultUID = defaultInput().flatMap { id in inputs.first { $0.id == id }?.device.uid }
-        guard let pick = MicrophoneChoice.pick(
-            from: inputs.map(\.device), defaultUID: defaultUID, chosenUID: chosenUID, lidClosed: lidClosed()
-        ) else { return nil }
-        return inputs.first { $0.device == pick }
-    }
+    @MainActor static func current() -> Input? { MicrophoneOrder.shared.current() }
 
     /// Every device with an input stream.
     static func inputs() -> [Input] {
@@ -41,13 +27,19 @@ enum Microphones {
         return ids.compactMap { id in
             guard hasInput(id), let uid = string(id, kAudioDevicePropertyDeviceUID), let name = string(id, kAudioObjectPropertyName)
             else { return nil }
-            guard !MicrophoneChoice.isPrivate(uid: uid, name: name) else { return nil }
-            let transport = uint(id, kAudioDevicePropertyTransportType) ?? 0
-            return Input(id: id, device: .init(
-                uid: uid, name: name,
-                builtIn: transport == kAudioDeviceTransportTypeBuiltIn,
-                virtual: transport == kAudioDeviceTransportTypeVirtual || transport == kAudioDeviceTransportTypeAggregate
-            ))
+            guard !MicrophonePriority.isPrivate(uid: uid, name: name) else { return nil }
+            return Input(id: id, device: .init(uid: uid, name: name, kind: kind(id)))
+        }
+    }
+
+    private static func kind(_ id: AudioDeviceID) -> MicrophonePriority.Kind {
+        switch uint(id, kAudioDevicePropertyTransportType) ?? 0 {
+        case kAudioDeviceTransportTypeBuiltIn: .builtIn
+        case kAudioDeviceTransportTypeContinuityCaptureWired, kAudioDeviceTransportTypeContinuityCaptureWireless: .iPhone
+        case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE: .bluetooth
+        case kAudioDeviceTransportTypeUSB: .usb
+        case kAudioDeviceTransportTypeVirtual, kAudioDeviceTransportTypeAggregate: .virtual
+        default: .other
         }
     }
 
@@ -99,5 +91,73 @@ enum Microphones {
         var size = UInt32(MemoryLayout<UInt32>.size)
         guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr else { return nil }
         return value
+    }
+}
+
+/// The owner's list of microphones, kept in UserDefaults, and what is connected now. Core Audio says when a device comes or goes;
+/// the lid is read at each `refresh`.
+@Observable @MainActor
+final class MicrophoneOrder {
+    static let shared = MicrophoneOrder()
+
+    private(set) var priority = MicrophonePriority()
+    private(set) var connected: Set<String> = []
+    private(set) var lidClosed = false
+
+    private static let key = "microphones"
+    /// Where the one chosen microphone was kept before the list: it goes to the top the first time it is connected.
+    private static let chosenKey = "microphoneUID"
+
+    init() {
+        if let data = UserDefaults.standard.data(forKey: Self.key),
+           let kept = try? JSONDecoder().decode(MicrophonePriority.self, from: data) {
+            priority = kept
+        }
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain
+        )
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main) { [weak self] _, _ in
+            MainActor.assumeIsolated { _ = self?.refresh() }
+        }
+    }
+
+    /// Reads what is connected and takes the newcomers into the list. Returns the inputs, to record from one.
+    @discardableResult
+    func refresh() -> [Microphones.Input] {
+        let inputs = Microphones.inputs()
+        let here = Set(inputs.map(\.device.uid))
+        let closed = Microphones.lidClosed()
+        if here != connected { connected = here }
+        if closed != lidClosed { lidClosed = closed }
+        // The first list starts with the input selected in macOS, which was used until now.
+        let selected = Microphones.defaultInput().flatMap { id in inputs.first { $0.id == id } }?.device
+        change { list in
+            list.learn(inputs.map(\.device), first: selected.flatMap { closed && $0.kind == .builtIn ? nil : $0.uid })
+            if let chosen = UserDefaults.standard.string(forKey: Self.chosenKey), here.contains(chosen) {
+                list.move(chosen, to: 0)
+                UserDefaults.standard.removeObject(forKey: Self.chosenKey)
+            }
+        }
+        return inputs
+    }
+
+    func current() -> Microphones.Input? {
+        let inputs = refresh()
+        guard let pick = priority.pick(connected: connected, lidClosed: lidClosed) else { return nil }
+        return inputs.first { $0.device.uid == pick.uid }
+    }
+
+    func move(_ uid: String, to index: Int) { change { $0.move(uid, to: index) } }
+
+    func forget(_ uid: String) { change { $0.forget(uid) } }
+
+    func seen() { change { $0.seen() } }
+
+    private func change(_ edit: (inout MicrophonePriority) -> Void) {
+        var list = priority
+        edit(&list)
+        guard list != priority else { return }
+        priority = list
+        UserDefaults.standard.set(try? JSONEncoder().encode(list), forKey: Self.key)
     }
 }

@@ -254,7 +254,7 @@ actor Voices {
         return await draw(Array(alone.prefix(Int(30 * Engine.sampleRate))))
     }
 
-    /// The text with each turn on its own line after its voice, "Giulia: …" or "Voice 2: …"; nil when there is only one voice.
+    /// The text with each turn on its own line after its voice, "Sara: …" or "Voice 2: …"; nil when there is only one voice.
     static func labelled(_ turns: [Turns.Turn], names: [Int: String]) -> String? {
         let turns = turns.map { Turns.Turn(voice: $0.voice, text: Cleanup.clean($0.text)) }.filter { !$0.text.isEmpty }
         guard Set(turns.map(\.voice)).count > 1 else { return nil }
