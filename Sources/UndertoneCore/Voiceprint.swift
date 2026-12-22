@@ -1,28 +1,25 @@
 import Foundation
 
-/// The drawing of a person's voiceprint: rings one round the other, like a fingerprint's. Every number of the print is one
-/// distance between two rings, so the same voice always draws the same figure and two voices never do.
+/// What a person's voiceprint is sculpted from: its 192 numbers, each pushing out or digging in the surface at one place of its own.
+/// The same voice always makes the same body, and two voices never do (Sculpture.swift draws it).
 public enum Voiceprint {
-    /// The numbers a ring takes: 192 make 12 rings.
-    static let points = 16
+    public static let size = 192
 
-    /// The rings from the inside out, each as its distances from the centre at even angles; the farthest point is at 1.
-    /// Several prints of a person draw their mean. A ring never touches the one inside it.
-    public static func rings(of prints: [[Float]]) -> [[Double]] {
-        guard let size = prints.first?.count, size >= points else { return [] }
-        let same = prints.filter { $0.count == size }
-        let mean = (0..<size).map { i in same.reduce(0) { $0 + Double($1[i]) } }
-        let length = mean.reduce(0) { $0 + $1 * $1 }.squareRoot()
-        guard length > 0 else { return [] }
-        // A number of a print of length 1 is about 1/√size: brought to about 1, then held within ±1.
-        let even = mean.map { tanh($0 / length * Double(size).squareRoot()) }
-        var edge = [Double](repeating: 1.6, count: points)
-        var rings: [[Double]] = []
-        for ring in 0..<(size / points) {
-            for point in 0..<points { edge[point] += 1 + 0.62 * even[ring * points + point] }
-            rings.append(edge)
-        }
-        let farthest = edge.max() ?? 1
-        return rings.map { $0.map { $0 / farthest } }
+    /// The numbers of a voice, each about ±1 whatever the loudness of the print. Several prints of a person give their mean.
+    /// Empty when there is nothing to draw.
+    public static func numbers(of prints: [[Float]]) -> [Float] {
+        let whole = prints.filter { $0.count == size }
+        guard !whole.isEmpty else { return [] }
+        let sum = (0..<size).map { i in whole.reduce(0) { $0 + $1[i] } }
+        let length = sum.reduce(0) { $0 + $1 * $1 }.squareRoot()
+        guard length > 0, length.isFinite else { return [] }
+        return sum.map { $0 / length * Float(size).squareRoot() }
+    }
+
+    /// Where each number acts: directions spread evenly over the sphere (a Fibonacci spiral), of length 1.
+    public static let places: [SIMD3<Float>] = (0..<size).map { i in
+        let y = 1 - 2 * (Double(i) + 0.5) / Double(size)
+        let around = (1 - y * y).squareRoot(), angle = Double(i) * .pi * (3 - 5.0.squareRoot())
+        return SIMD3(Float(around * cos(angle)), Float(y), Float(around * sin(angle)))
     }
 }

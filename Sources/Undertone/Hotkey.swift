@@ -94,6 +94,75 @@ final class Hotkey {
     }
 }
 
+/// fn held in one of Undertone's own windows to draw a voice: not a dictation. Before Accessibility is granted fn is heard only
+/// here, from the window's own events; afterwards the hotkey takes it first and asks `takes`.
+@MainActor
+final class FnHold {
+    static let shared = FnHold()
+
+    private struct Listener {
+        weak var owner: AnyObject?
+        /// Whether a press is for it now.
+        let wants: () -> Bool
+        let down: () -> Void
+        let up: () -> Void
+    }
+
+    /// The last to begin is asked first.
+    private var listeners: [Listener] = []
+    /// The one fn went down for: the release is its too, whatever is in front by then.
+    private var holding: Listener?
+    private var monitor: Any?
+
+    func begin(_ owner: AnyObject, wants: @escaping () -> Bool, down: @escaping () -> Void, up: @escaping () -> Void) {
+        end(owner)
+        listeners.append(Listener(owner: owner, wants: wants, down: down, up: up))
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+            let (key, down, at) = (event.keyCode, event.modifierFlags.contains(.function), event.timestamp)
+            if key == 63 { MainActor.assumeIsolated { _ = self?.takes(down ? .fnDown(at) : .fnUp(at)) } }
+            return event
+        }
+    }
+
+    func end(_ owner: AnyObject) {
+        listeners.removeAll { $0.owner == nil || $0.owner === owner }
+        if holding?.owner === owner { holding = nil }
+        if listeners.isEmpty, let monitor {
+            NSEvent.removeMonitor(monitor)
+            self.monitor = nil
+        }
+    }
+
+    func takes(_ event: HoldGesture.Event) -> Bool {
+        switch event {
+        case .fnDown:
+            guard holding == nil, NSApp.isActive, let listener = listeners.last(where: { $0.owner != nil && $0.wants() }) else { return false }
+            holding = listener
+            listener.down()
+            // The hotkey hears the release wherever it goes. Without Accessibility there is only this app's own window: if another
+            // app has come in front, the key itself is asked. Never with the hotkey on: it takes fn's events, and macOS then
+            // says the key is up while it is down.
+            if !Permissions.accessibility {
+                Task {
+                    while holding != nil, NSApp.isActive || NSEvent.modifierFlags.contains(.function) {
+                        try? await Task.sleep(for: .milliseconds(80))
+                    }
+                    _ = takes(.fnUp(ProcessInfo.processInfo.systemUptime))
+                }
+            }
+            return true
+        case .fnUp:
+            guard let listener = holding else { return false }
+            holding = nil
+            listener.up()
+            return true
+        default:
+            return false
+        }
+    }
+}
+
 import Carbon.HIToolbox
 
 /// A system-wide shortcut through Carbon's hot keys: the keystroke is taken, so the front app never sees it (⌥M would type "µ"),

@@ -34,6 +34,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     final class State {
         var page = Page.general
         var changes = 0
+        /// A new voice is being recorded, over the page.
+        var adding = false
     }
 
     private unowned let controller: Controller
@@ -47,6 +49,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     func show(_ page: Page? = nil, front: Bool = true) {
         if let page { state.page = page }
+        if CommandLine.arguments.contains("--add-voice") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [state] in state.adding = true } }
         let window = self.window ?? make()
         self.window = window
         state.changes += 1
@@ -415,24 +418,18 @@ private struct VoicesPage: View {
                     }
                 }
             }
-            if names.book.people.isEmpty {
-                if unnamed.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("No voices yet").font(.system(size: 17, weight: .semibold))
-                        Text("Dictate with someone. Undertone asks who they are, and writes their name from then on.")
-                            .font(.system(size: 14)).foregroundStyle(Style.dim).fixedSize(horizontal: false, vertical: true)
+            Section("Known Voices", line: "The people recognized in your dictations and notes. Only the voiceprint is kept, on this Mac, not the audio.") {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 24), count: 3), spacing: 32) {
+                    AddVoiceCard { state.adding = true }
+                    ForEach(names.book.people, id: \.name) { person in
+                        PersonCard(person: person, names: names)
                     }
                 }
-            } else {
-                Section("Known Voices", line: "The people recognized in your dictations and notes. Only the voiceprint is kept, on this Mac, not the audio.") {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 24), count: 3), spacing: 32) {
-                        ForEach(names.book.people, id: \.name) { person in
-                            PersonCard(person: person, names: names)
-                        }
-                    }
-                    .padding(.top, 4)
-                }
+                .padding(.top, 4)
             }
+        }
+        .sheet(isPresented: Binding(get: { state.adding }, set: { state.adding = $0 })) {
+            AddVoice(names: names) { state.adding = false }
         }
     }
 }
@@ -468,7 +465,7 @@ private struct Section<Content: View>: View {
 }
 
 /// The name of a setting, with a line under it when the name is not enough.
-private struct RowLabel: View {
+struct RowLabel: View {
     let title: LocalizedStringKey
     var line: LocalizedStringKey?
 
@@ -485,7 +482,7 @@ private struct RowLabel: View {
 }
 
 /// A setting that is on or off. Only the switch takes the click; Tab reaches it and Space turns it.
-private struct Switch: View {
+struct Switch: View {
     let title: LocalizedStringKey
     var line: LocalizedStringKey?
     let on: Bool
@@ -493,24 +490,14 @@ private struct Switch: View {
     @FocusState private var focused: Bool
     /// The keyboard's place is shown only to who came with the keyboard, not after a click.
     @State private var ringed = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 24) {
             RowLabel(title: title, line: line)
-            // On, a full green track with the knob cut out of it in paper; off, only an outline: nothing grey in either.
-            ZStack(alignment: on ? .trailing : .leading) {
-                Capsule().fill(Style.on.opacity(on ? 1 : 0))
-                Capsule().strokeBorder(.white.opacity(on ? 0 : 0.38), lineWidth: 2)
-                Circle().fill(on ? Style.paper : .white.opacity(0.75))
-                    .frame(width: on ? 18 : 14, height: on ? 18 : 14)
-                    .padding(on ? 3 : 5)
-            }
-            .frame(width: 42, height: 24)
+            SwitchTrack(on: on)
             .padding(4)
             .overlay { Capsule().strokeBorder(Style.light, lineWidth: ringed ? 2 : 0) }
             .padding(-4)
-            .animation(reduceMotion ? Style.fade : Style.slide, value: on)
             // Easier to hit than it looks.
             .contentShape(Rectangle().inset(by: -8))
             .onTapGesture { set(!on) }
@@ -525,6 +512,24 @@ private struct Switch: View {
         .accessibilityAddTraits([.isButton, .isToggle])
         .accessibilityValue(on ? String(localized: "On") : String(localized: "Off"))
         .accessibilityAction { set(!on) }
+    }
+}
+
+/// On, a full green track with the knob cut out of it in paper; off, only an outline: nothing grey in either.
+struct SwitchTrack: View {
+    let on: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack(alignment: on ? .trailing : .leading) {
+            Capsule().fill(Style.on.opacity(on ? 1 : 0))
+            Capsule().strokeBorder(.white.opacity(on ? 0 : 0.38), lineWidth: 2)
+            Circle().fill(on ? Style.paper : .white.opacity(0.75))
+                .frame(width: on ? 18 : 14, height: on ? 18 : 14)
+                .padding(on ? 3 : 5)
+        }
+        .frame(width: 42, height: 24)
+        .animation(reduceMotion ? Style.fade : Style.slide, value: on)
     }
 }
 
@@ -576,19 +581,19 @@ extension Choice where Items == EmptyView {
     }
 }
 
-/// What a small control says: the warm off-white, faint under its own colour; full under the pointer, with the words in black.
-private struct SmallLabel<Content: View>: View {
+/// What a small control says, on the same pill as the welcome's quiet button; lighter under the pointer.
+struct SmallLabel<Content: View>: View {
     @ViewBuilder let content: Content
     @State private var hovering = false
 
     var body: some View {
         HStack(spacing: 8) { content }
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(hovering ? .black : Style.light)
-            .padding(.horizontal, 13)
-            .frame(height: 32)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Style.light.opacity(hovering ? 1 : 0.17)))
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(.white.opacity(0.9))
+            .padding(.horizontal, 14)
+            .frame(height: 30)
+            .background(Capsule().fill(.white.opacity(hovering ? 0.18 : 0.1)))
+            .contentShape(Capsule())
             .onHover { hovering = $0 }
             .animation(Style.fade, value: hovering)
     }

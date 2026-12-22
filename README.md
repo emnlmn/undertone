@@ -22,6 +22,7 @@
 </p>
 
 Undertone is a macOS app for dictation and meeting transcription.
+See it, and give your own voice a shape, on [emnlmn.github.io/undertone](https://emnlmn.github.io/undertone/).
 
 - **Private.** Your voice never leaves your Mac. No cloud, no account, audio never saved.
 - **Free.** Open source, MIT license. No subscription, no API keys, no per-minute pricing.
@@ -72,7 +73,7 @@ the text on them is searchable. Off by default.
 ### Who said what
 
 Turn on **Settings › Voices › In Notes** and *Them* is divided into the people in the call, up to 8, a few seconds after they
-speak. Click a voice in the note to say who it is: Undertone knows it in the next calls, from its voiceprint, never from kept
+speak. Click a voice in the note to say who it is, or record one ahead in **Settings › Voices › Add a Voice**: Undertone knows it in the next calls, from its voiceprint, never from kept
 sound. On two recorded meetings of four people, 99% of the words went to the right person. Off by default.
 
 ### Automatic call detection
@@ -133,6 +134,7 @@ downloads. The voiceprint is saved on this Mac only, and only if you give it a n
 | Hold **fn** | Dictate while the key is held; the text is typed when you let go |
 | **fn fn** | Hands-free: keep talking, press fn to finish |
 | **Esc** | Drop the dictation (Undo for 5 seconds) |
+| **⌥V** | Paste your last dictation again |
 | **⌥M** | Start or stop meeting notes |
 
 ### Permissions
@@ -187,6 +189,7 @@ The binary takes a few flags for checking things without the full app:
 | `--microphones` | Lists the inputs and the one a dictation would use |
 | `--preview <state>` | Holds the island in one state: `hold`, `handsfree`, `writing`, `done`, `note`, `offer`… |
 | `--onboarding <step> [model state]` | Opens the welcome at one step: `voice`, `name`, `everywhere`, `done`; `--fresh` or `--locked` as if permissions were missing, `--voice <audio file>` as if it were being said |
+| `make fresh`, `make fresh-back` | Tries the welcome as on a new Mac, with the settings put aside and the two permissions taken back; then puts the settings back. Notes, dictations and voices stay |
 | `--onboarding tour` | Plays the whole welcome on its own in 20 s, with pretend permissions: the README's recording |
 | `--shared-screen <bundle id> [seconds]` | Captures that app's window as a note would, into `./shared-screen`, and prints what was kept |
 | `--polish-eval` | Runs Smart Cleanup's evaluation set through the on-device model; prints each result and the timings |
@@ -199,6 +202,7 @@ The binary takes a few flags for checking things without the full app:
 | `Sources/Undertone` | The app: `Controller` (the flow), `Engine` (FluidAudio), `Recorder`, `SystemAudio`, `Inserter`, `Hotkey`, `Overlay` (the island), `Onboarding`, `Notetaker`, `CallWatch` (notices a call), `SharedScreen` (the slides of a call), `StatusMenu`, `Polisher` and `Smart` (the on-device model) |
 | `Resources` | `Info.plist` (menu bar only) and the entitlements |
 | `scripts/bundle.sh`, `scripts/dmg.sh` | Build and sign `build/Undertone.app`, then pack it in `Undertone.dmg`; the icon is drawn by the app from its own mark |
+| `docs/index.html` | The website, one file with no build step, served by GitHub Pages |
 | `DESIGN.md` | The design system: one paper, one red, the island |
 
 <details>

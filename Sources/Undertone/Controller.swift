@@ -21,6 +21,8 @@ final class Controller {
         var app: String?
         /// Not held with fn: double-tapped or clicked. The pill then shows ✕ and ✓.
         var handsFree: Bool
+        /// Tried in the welcome, which shows it itself.
+        var quiet = false
     }
 
     private let log = Logger(subsystem: "Undertone", category: "app")
@@ -33,6 +35,7 @@ final class Controller {
     private var menu: StatusMenu?
     private var hotkey: Hotkey?
     private var noteShortcut: GlobalShortcut?
+    private var pasteShortcut: GlobalShortcut?
     private var gesture = HoldGesture()
     private var tick: DispatchWorkItem?
     private var session: Session?
@@ -111,6 +114,8 @@ final class Controller {
         self.hotkey = hotkey
         noteShortcut = GlobalShortcut(keyCode: kVK_ANSI_M, modifiers: optionKey) { [weak self] in self?.toggleNote() }
         if noteShortcut == nil { log.error("Option-M is taken by another app") }
+        pasteShortcut = GlobalShortcut(keyCode: kVK_ANSI_V, modifiers: optionKey) { [weak self] in self?.pasteLastDictation() }
+        if pasteShortcut == nil { log.error("Option-V is taken by another app") }
 
         recorder.onLevel = { [weak self] level in
             DispatchQueue.main.async {
@@ -624,11 +629,28 @@ final class Controller {
         }
     }
 
+    /// ⌥V and the menu: the last dictation again, in the field in focus; the pasteboard keeps what it held.
+    func pasteLastDictation() {
+        guard let text = history.entries.first?.text else { return log.info("Paste last: the history is empty") }
+        pasteOnceReleased(text, tries: 100)
+    }
+
+    /// ⌘V posted while ⌥ is still held can reach the app as ⌥⌘V: it waits for the release, two seconds at most.
+    private func pasteOnceReleased(_ text: String, tries: Int) {
+        if NSEvent.modifierFlags.contains(.option), tries > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in self?.pasteOnceReleased(text, tries: tries - 1) }
+            return
+        }
+        let app = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
+        log.info("Paste last: into \(app, privacy: .public), Accessibility \(Permissions.accessibility), ⌥ released \(tries > 0)")
+        Inserter.insert(text)
+    }
+
     // MARK: The gesture
 
     private func handle(_ event: HoldGesture.Event) {
-        // The welcome draws a voice while fn is held: that is not a dictation.
-        if welcome.takes(event) { return }
+        // The welcome and Settings draw a voice while fn is held: that is not a dictation.
+        if FnHold.shared.takes(event) { return }
         // While a note is taken fn does not dictate (the note would hear it, and Escape in a call must not end the note).
         if notetaker.isRunning {
             if case .fnDown = event { overlay.banner(String(localized: "The Notetaker is listening · ⌥M ends it"), for: 2) }
@@ -638,7 +660,7 @@ final class Controller {
         // A double tap turns a held dictation hands-free: ✕ and ✓ come in.
         if gesture.phase == .handsFree, let open = session, !open.handsFree {
             session?.handsFree = true
-            overlay.show(.listening(handsFree: true, note: false, since: open.at))
+            if !open.quiet { overlay.show(.listening(handsFree: true, note: false, since: open.at)) }
         }
         if case .tapped = gesture.phase { scheduleTick() }
     }
@@ -692,10 +714,12 @@ final class Controller {
         let handsFree = gesture.phase == .handsFree
         let now = Date()
         session = Session(at: now, app: NSWorkspace.shared.frontmostApplication?.localizedName, handsFree: handsFree)
-        overlay.show(.listening(handsFree: handsFree, note: false, since: now))
+        let quiet = welcome.isTrying
+        session?.quiet = quiet
+        if !quiet { overlay.show(.listening(handsFree: handsFree, note: false, since: now)) }
         Sounds.playStart()
         Smart.prepare()
-        if CaretLine.enabled {
+        if CaretLine.enabled, !quiet {
             liveText.start()
             caretLine.begin()
         }
@@ -709,7 +733,7 @@ final class Controller {
             self.overlay.banner(String(localized: "The microphone didn't start"), detail: error.localizedDescription, for: 8)
         }
         self.microphone = microphone?.name
-        if let microphone {
+        if let microphone, !quiet {
             overlay.banner(String(localized: "Using \(microphone.name)"), for: 2)
         } else {
             overlay.dismissBanner()
@@ -807,7 +831,7 @@ final class Controller {
     /// Reads the recording and types the text.
     private func write(_ samples: [Float], _ session: Session) {
         overlay.dismissBanner()
-        overlay.show(.writing)
+        if !session.quiet { overlay.show(.writing) }
         writing += 1
         let seconds = Double(samples.count) / Engine.sampleRate
         Task {
@@ -844,7 +868,7 @@ final class Controller {
                 caretLine.land(text)
                 Inserter.insert(text)
                 setup.written = .init(words: words, seconds: took)
-                if self.session == nil, !notetaker.isRunning { overlay.showDone(words: words, seconds: took) }
+                if self.session == nil, !notetaker.isRunning, !session.quiet { overlay.showDone(words: words, seconds: took) }
                 if split.voices.count > 1 { askNames() }
                 history.add(Dictation(date: session.at, text: text, seconds: seconds, app: session.app))
                 do { try history.save(to: Paths.history) } catch {

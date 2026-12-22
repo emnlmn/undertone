@@ -1,0 +1,266 @@
+import MetalKit
+import OSLog
+import SwiftUI
+import UndertoneCore
+
+/// A voice as a body: a sphere that the 192 numbers of its voiceprint push out and dig in, engraved with fine threads of light. A thread
+/// is thick where the light falls and almost gone in the shade, as on a banknote: one colour, no gradient. Seen from above its
+/// first pole, so the threads are rings round a centre. The Mac's GPU sculpts it anew for every picture, straight from the numbers.
+@MainActor
+final class Sculptor {
+    static let shared = Sculptor()
+
+    /// The same fields, in the same order, as `Scene` in the shader.
+    struct Scene {
+        var form: Float = 0, time: Float = 0, level: Float = 0, spin: Float = 0.4
+        var tilt: Float = 0.95, threads: Float = 64, light: Float = 1, scale: Float = 1
+        var columns: UInt32 = 0, rows: UInt32 = 0
+    }
+
+    private struct Mesh { let columns: Int, rows: Int, count: Int, indices: MTLBuffer }
+
+    let device: MTLDevice
+    private let queue: MTLCommandQueue
+    private let pipeline: MTLRenderPipelineState
+    private let depth: MTLDepthStencilState
+    private let fine: Mesh
+    private let small: Mesh
+
+    private init?() {
+        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { return nil }
+        let pipeline = MTLRenderPipelineDescriptor()
+        // Compiled here, once and in a moment: a .metal file would need another tool in the build.
+        let library: MTLLibrary
+        do { library = try device.makeLibrary(source: Self.shader, options: nil) } catch {
+            Logger(subsystem: "Undertone", category: "sculpture").error("Shader not compiled: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+        pipeline.vertexFunction = library.makeFunction(name: "sculpt")
+        pipeline.fragmentFunction = library.makeFunction(name: "engrave")
+        pipeline.colorAttachments[0].pixelFormat = .bgra8Unorm
+        pipeline.depthAttachmentPixelFormat = .depth32Float
+        pipeline.rasterSampleCount = 4
+        let depth = MTLDepthStencilDescriptor()
+        depth.depthCompareFunction = .less
+        depth.isDepthWriteEnabled = true
+        guard let state = try? device.makeRenderPipelineState(descriptor: pipeline), let test = device.makeDepthStencilState(descriptor: depth),
+              let fine = Self.mesh(240, 180, device), let small = Self.mesh(128, 96, device) else { return nil }
+        (self.device, self.queue, self.pipeline, self.depth, self.fine, self.small) = (device, queue, state, test, fine, small)
+    }
+
+    private static func mesh(_ columns: Int, _ rows: Int, _ device: MTLDevice) -> Mesh? {
+        var indices: [UInt32] = []
+        indices.reserveCapacity(columns * rows * 6)
+        for row in 0..<rows {
+            for column in 0..<columns {
+                let a = UInt32(row * (columns + 1) + column), b = a + UInt32(columns) + 1
+                indices += [a, a + 1, b, a + 1, b + 1, b]
+            }
+        }
+        return device.makeBuffer(bytes: indices, length: indices.count * 4).map { Mesh(columns: columns, rows: rows, count: indices.count, indices: $0) }
+    }
+
+    /// `numbers`: 192, or none for the calm sphere.
+    func draw(_ scene: Scene, numbers: [Float], in view: MTKView) {
+        guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
+              let commands = queue.makeCommandBuffer(), let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
+        let points = Float(view.bounds.width)
+        let mesh = points > 150 ? fine : small
+        var scene = scene
+        // Fewer and thicker on a small body, so they stay threads and never turn into grey.
+        scene.threads = min(3.6 * points.squareRoot(), points / 2.7)
+        (scene.columns, scene.rows) = (UInt32(mesh.columns), UInt32(mesh.rows))
+        let bumps = Voiceprint.places.enumerated().map { SIMD4<Float>($1, numbers.isEmpty ? 0 : numbers[$0]) }
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setDepthStencilState(depth)
+        encoder.setVertexBytes(&scene, length: MemoryLayout<Scene>.stride, index: 0)
+        encoder.setVertexBytes(bumps, length: MemoryLayout<SIMD4<Float>>.stride * bumps.count, index: 1)
+        encoder.setFragmentBytes(&scene, length: MemoryLayout<Scene>.stride, index: 0)
+        encoder.drawIndexedPrimitives(type: .triangle, indexCount: mesh.count, indexType: .uint32, indexBuffer: mesh.indices, indexBufferOffset: 0)
+        encoder.endEncoding()
+        commands.present(drawable)
+        commands.commit()
+    }
+
+    private static let shader = """
+    #include <metal_stdlib>
+    using namespace metal;
+    struct Scene { float form, time, level, spin, tilt, threads, light, scale; uint columns, rows; };
+    struct Point { float4 at [[position]]; float3 normal; float place; float wave; };
+
+    vertex Point sculpt(uint id [[vertex_id]], constant Scene &s [[buffer(0)]], constant float4 *bumps [[buffer(1)]]) {
+        uint column = id % (s.columns + 1), row = id / (s.columns + 1);
+        float place = float(row) / s.rows, down = M_PI_F * place;
+        float around = 2 * M_PI_F * float(column % s.columns) / s.columns;
+        float3 out = float3(sin(down) * cos(around), cos(down), sin(down) * sin(around));
+        // Every number moves the surface round its own place; the slope comes with it, so the light is exact.
+        float sum = 0; float3 slope = 0;
+        for (uint i = 0; i < 192; i++) {
+            float push = bumps[i].w * exp(13 * (dot(out, bumps[i].xyz) - 1));
+            sum += push; slope += 13 * push * bumps[i].xyz;
+        }
+        float bent = tanh(sum * 0.46);
+        float radius = (1 + 0.4 * bent) / 1.38;
+        slope = (slope - dot(slope, out) * out) * 0.4 * 0.46 * (1 - bent * bent) / 1.38;
+        float3 normal = normalize(out * radius - slope);
+        // The shape comes from the pole outwards, behind a soft front.
+        float formed = smoothstep(0.0, 1.0, (s.form * 1.4 - place) / 0.4);
+        float wave = s.level * sin(place * 34 - s.time * 7) * smoothstep(0.0, 0.1, place) * (1 - place * 0.7);
+        float calm = 0.76 + 0.012 * sin(s.time * 1.1 + out.x * 3) + 0.01 * sin(s.time * 0.8 + out.z * 4);
+        float3 p = out * (mix(calm, radius, formed) + wave * 0.022) * s.scale;
+        float3 n = normalize(mix(out, normal, formed));
+        float a = cos(s.spin), b = sin(s.spin), c = cos(s.tilt), d = sin(s.tilt);
+        float3x3 turn = float3x3(float3(1, 0, 0), float3(0, c, d), float3(0, -d, c)) * float3x3(float3(a, 0, -b), float3(0, 1, 0), float3(b, 0, a));
+        p = turn * p;
+        Point point;
+        point.at = float4(p.xy * 0.88, 0.5 - p.z * 0.4, 1 - p.z * 0.1);
+        point.normal = turn * n; point.place = place; point.wave = wave;
+        return point;
+    }
+
+    fragment float4 engrave(Point in [[stage_in]], constant Scene &s [[buffer(0)]]) {
+        float3 n = normalize(in.normal);
+        float lit = max(dot(n, normalize(float3(-0.6, 0.62, 0.5))), 0.0), back = max(dot(n, normalize(float3(0.85, -0.5, 0.1))), 0.0);
+        float tone = clamp(0.05 + 0.95 * pow(lit, 1.25) + 0.3 * pow(back, 3.0) + in.wave * 0.3, 0.03, 1.0);
+        float x = in.place * s.threads, w = fwidth(x), wide = 0.05 + 0.36 * tone;
+        float ink = 1 - smoothstep(wide - w * 0.7, wide + w * 0.7, abs(fract(x) - 0.5));
+        // Where the threads are closer than the pixels, their mean.
+        ink = mix(ink, 2 * wide, smoothstep(0.45, 1.0, w));
+        return float4(mix(float3(0.0196), float3(0.93, 0.92, 0.89), ink * (0.22 + 0.78 * tone) * s.light), 1);
+    }
+    """
+}
+
+/// A body and what it is doing: taking shape, hearing a voice, turning. Each value eases to where it is going.
+@MainActor
+final class Figure {
+    /// How much of the voice is known, 0...1: the shape spreads from the pole with it.
+    var part = 0.0
+    var level = 0.0
+    /// fn is down.
+    var held = false
+    /// What it is drawn with is still loading: a wave crosses the calm sphere, again and again.
+    var waiting = false
+    /// Turns slowly on its own.
+    var turning = true
+    private var target: [Float] = []
+    private var shape: [Float] = []
+    private var front = 0.0
+    private var gathered = 0.0
+    private var known = 0.0
+    private var heard = 0.0
+    private var pulsing = 0.0
+    private var spin = 0.4
+    private var clock = 0.0
+    private var last: Date?
+
+    /// `prints`: a voice already known, that takes its shape as it appears.
+    init(prints: [[Float]] = []) {
+        target = Voiceprint.numbers(of: prints)
+        shape = target
+        if !target.isEmpty { part = 1 }
+    }
+
+    func aim(at print: [Float]) {
+        let numbers = Voiceprint.numbers(of: [print])
+        guard !numbers.isEmpty else { return }
+        target = numbers
+        if shape.isEmpty { shape = numbers }
+    }
+
+    /// One wave of its own: the figure is whole.
+    func pulse() { pulsing = 0.45 }
+
+    func reset() {
+        (part, level, held, target, shape) = (0, 0, false, [], [])
+        (front, gathered, known, heard, pulsing) = (0, 0, 0, 0, 0)
+    }
+
+    func scene(at now: Date, still: Bool) -> Sculptor.Scene {
+        // After a pause it goes on from where it was.
+        let passed = min(0.05, max(0, now.timeIntervalSince(last ?? now)))
+        last = now
+        func ease(_ value: inout Double, to goal: Double, over time: Double) { value = still ? goal : value + (goal - value) * (1 - exp(-passed / time)) }
+        let nearer = still ? 1 : Float(1 - exp(-passed / 0.3))
+        for i in shape.indices { shape[i] += (target[i] - shape[i]) * nearer }
+        let loading = waiting && now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.6) < 0.7
+        ease(&front, to: part, over: 0.35)
+        ease(&gathered, to: held ? 1 : 0, over: held ? 0.09 : 0.3)
+        ease(&known, to: target.isEmpty ? 0 : 1, over: 0.3)
+        ease(&heard, to: still ? 0 : pulsing > 0 ? 1 : loading ? 0.7 : level, over: 0.09)
+        pulsing = max(0, pulsing - passed)
+        if !still {
+            clock += passed
+            if turning { spin += passed * (0.12 + 0.5 * heard) }
+        }
+        return Sculptor.Scene(
+            form: Float(front * known), time: Float(clock), level: Float(heard), spin: Float(spin),
+            // Calm it is dim; it lights up when it listens, and stays lit as it becomes someone.
+            light: Float(0.5 + 0.5 * max(gathered, front * known, heard)), scale: Float(1 - 0.04 * gathered * (1 - front))
+        )
+    }
+
+    var numbers: [Float] { shape }
+}
+
+/// A figure on screen. `paused`: it stands still, and nothing runs.
+struct FigureView: View {
+    let figure: Figure
+    var paused = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Sculpture(figure: figure, paused: paused, still: reduceMotion)
+            .allowsHitTesting(false)
+            .overlay { Color.clear.contentShape(Circle()) }
+    }
+}
+
+private struct Sculpture: NSViewRepresentable {
+    let figure: Figure
+    let paused: Bool
+    let still: Bool
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> MTKView {
+        let view = MTKView(frame: .zero, device: Sculptor.shared?.device)
+        view.colorPixelFormat = .bgra8Unorm
+        view.depthStencilPixelFormat = .depth32Float
+        view.sampleCount = 4
+        view.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        view.layer?.isOpaque = false
+        view.preferredFramesPerSecond = 60
+        view.delegate = context.coordinator
+        return view
+    }
+
+    func updateNSView(_ view: MTKView, context: Context) {
+        (context.coordinator.figure, context.coordinator.still) = (figure, still)
+        view.enableSetNeedsDisplay = paused
+        view.isPaused = paused
+        if paused { view.needsDisplay = true }
+    }
+
+    static func dismantleNSView(_ view: MTKView, coordinator: Coordinator) {
+        view.isPaused = true
+        view.delegate = nil
+    }
+
+    @MainActor final class Coordinator: NSObject, MTKViewDelegate {
+        var figure: Figure?
+        var still = false
+
+        func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
+            if view.isPaused { view.needsDisplay = true }
+        }
+
+        func draw(in view: MTKView) {
+            guard let figure, view.bounds.width > 0 else { return }
+            // In a sheet just opened macOS leaves the layer's scale at 0, and nothing would be seen.
+            if let scale = view.window?.backingScaleFactor, view.layer?.contentsScale != scale { view.layer?.contentsScale = scale }
+            let scene = figure.scene(at: Date(), still: still)
+            Sculptor.shared?.draw(scene, numbers: figure.numbers, in: view)
+        }
+    }
+}

@@ -49,6 +49,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
         menu.addItem(.separator())
         let dictations = Array(controller.history.entries.prefix(20))
+        let paste = action(String(localized: "Paste Last Dictation")) { [weak controller] in controller?.pasteLastDictation() }
+        paste.keyEquivalent = "v"
+        paste.keyEquivalentModifierMask = .option
+        paste.isEnabled = !dictations.isEmpty
+        menu.addItem(paste)
         let last = action(String(localized: "Copy Last Dictation")) { if let text = dictations.first?.text { Inserter.copy(text) } }
         last.isEnabled = !dictations.isEmpty
         menu.addItem(last)

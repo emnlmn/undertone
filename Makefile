@@ -1,4 +1,4 @@
-.PHONY: build test app run install dev log clean
+.PHONY: build test app run install dev fresh fresh-back log clean
 
 build:
 	swift build
@@ -22,6 +22,12 @@ install: app
 dev:
 	CONFIG=debug scripts/bundle.sh
 	scripts/install.sh
+
+# The welcome as on a new Mac, with the settings put aside; and the settings back.
+fresh:
+	scripts/fresh.sh
+fresh-back:
+	scripts/fresh.sh back
 
 # The app's own log, live.
 log:

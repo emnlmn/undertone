@@ -117,16 +117,23 @@ inside a window has a shadow.
   change is made as it is chosen. Title 28, section 17, row 14 with a `dim` line of 13 where the name is not enough. Every
   section has a name and is held together by space alone: 20 inside it, 44 between two, never boxes or hairlines. A switch
   is 42 × 24: off an outline, on a full `on` track with the knob cut out in `paper`; only the switch takes the click, and
-  the row never lights. Lists and buttons are `light` at 0.17 with `light` words, full `light` with black words under the
-  pointer. Names are changed in place.
-- **Voiceprint (Settings, Voices):** a person's print as 12 rings in `light`, fainter outwards, drawn from its own 192
-  numbers: the same voice, the same figure. It draws itself once from the middle; under the pointer a wave leaves the centre
-  and crosses the rings, as a voice does. Still otherwise. Three to a row, 128 wide, with only the name under it: no box
-  until the name is pointed at, and "…" with the rest at the corner, there with the pointer. It is never decoration for something that is not that voice.
+  the row never lights. Lists and buttons are the welcome's quiet pills, a little lighter under the pointer. Names are changed in place.
+- **Voiceprint, a body:** a person's voice is a solid form that its own 192 numbers push out and dig in: the same voice, the same
+  form. It is engraved in `light` with fine threads, rings round its first pole: thick where the light falls from the upper left,
+  almost gone in the shade, as on a banknote. The weight of the line does the shading: no gradient, no glass, no second colour.
+  Not yet a voice, it is a dim calm sphere. Fewer and thicker threads on a small one, so they never turn into grey. It is never
+  decoration for something that is not that voice.
+- **Known voices (Settings, Voices):** three to a row, 128 wide, with only the name under it. The body takes its shape once; under the
+  pointer it speaks and turns; still otherwise. No box until the name is pointed at, and "…" with the rest at the corner, there with
+  the pointer.
 - **The welcome:** four moments round one figure, the owner's voiceprint, which stays on stage and changes size as the words under
-  it change. It opens on a question, answered by holding fn and speaking; twelve drifting rings settle one by one, from the
-  middle out, into the real voiceprint, and the sound crosses them outward. Letting go early loses nothing. A permission is
-  asked only when what it is for has been seen. Every step can be skipped.
+  it change. It opens on a question, answered by holding fn and speaking; the calm sphere draws in and lights up at the
+  press itself, then the voice takes shape from the pole outwards, and its sound runs along the threads. Letting go early loses nothing. A permission is
+  asked only when what it is for has been seen. Every step can be skipped. "Step 3 of 4" is always on top, and only the last
+  step says it is finished. A dictation tried there shows in the figure, not in the island.
+- **Add a Voice (Settings):** the first card among the known voices, the calm sphere with a plus; it opens the welcome's figure in a
+  sheet, for another person.
+- **Pills and switches:** the welcome and Settings share them: `PrimaryButton`, `QuietButton`/`SmallLabel`, `SwitchTrack`.
 - **Whose window it is (Settings):** at the foot of the list, the mark, "Undertone" and the version.
 - **Voices model on its way (Settings):** just above it, under every page, in a place kept for it: four rings that never settle, lit from
   the middle out as it downloads, crossed by a wave as it is prepared, still for 2 s once ready, then gone. What a page says
