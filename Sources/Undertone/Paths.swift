@@ -9,6 +9,9 @@ enum Paths {
     static let history = folder.appendingPathComponent("history.json")
     static let vocabulary = folder.appendingPathComponent("vocabulary.txt")
 
+    /// The named voices (`VoiceBook`).
+    static let voices = folder.appendingPathComponent("voices.json")
+
     /// Makes the folder and a vocabulary file with its template, when they are missing.
     static func prepare() {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

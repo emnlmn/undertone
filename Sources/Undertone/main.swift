@@ -1,5 +1,6 @@
 import UndertoneCore
 import AppKit
+import FluidAudio
 import Foundation
 
 // `Undertone --transcribe <audio file>`: loads the model (downloading it the first time), prints the text and ends.
@@ -18,6 +19,50 @@ if let flag = CommandLine.arguments.firstIndex(of: "--transcribe"), CommandLine.
             let text = try await engine.transcribe(file: URL(fileURLWithPath: path))
             FileHandle.standardError.write("read in \(String(format: "%.2f", Date().timeIntervalSince(read))) s\n".data(using: .utf8)!)
             print(text)
+            exit(0)
+        } catch {
+            FileHandle.standardError.write("\(error.localizedDescription)\n".data(using: .utf8)!)
+            exit(1)
+        }
+    }
+    RunLoop.main.run()
+}
+
+// `Undertone --voices <audio file> [earlier audio file]`: what a dictation of that recording writes with Tell Voices Apart on, and
+// the time it takes. The voices of the earlier file are named "Earlier 1", "Earlier 2"… for this run, to see them recognised.
+if let flag = CommandLine.arguments.firstIndex(of: "--voices"), CommandLine.arguments.count > flag + 1 {
+    let path = CommandLine.arguments[flag + 1]
+    let earlier = CommandLine.arguments.dropFirst(flag + 2).first.flatMap { $0.hasPrefix("-") ? nil : $0 }
+    Task {
+        do {
+            let engine = Engine()
+            try await engine.load(vocabulary: Paths.readVocabulary().terms) { _ in }
+            guard await Voices.shared.load() else { throw Engine.Failure.notReady }
+            if let earlier, let before = await engine.voiced(try AudioConverter().resampleAudioFile(path: earlier)) {
+                let spans = await Voices.shared.spans(before)
+                let split = Turns.split(try await engine.transcribe(before).words, spans)
+                _ = await VoiceNames.shared.recognise(split, spans: spans, samples: before)
+                for heard in VoiceNames.shared.last {
+                    VoiceNames.shared.teachForNow(heard.print, as: "Earlier \(heard.number)")
+                    print("Earlier \(heard.number): \(VoiceNames.excerpt(heard.words, 80))")
+                }
+                print("")
+            }
+            let samples = try AudioConverter().resampleAudioFile(path: path)
+            guard let voiced = await engine.voiced(samples) else { throw Engine.Failure.notReady }
+            var start = Date()
+            let read = try await engine.transcribe(voiced)
+            let alone = Date().timeIntervalSince(start)
+            start = Date()
+            async let spans = Voices.shared.spans(voiced)
+            _ = try await engine.transcribe(voiced)
+            let voices = await spans
+            let split = Turns.split(read.words, voices)
+            let names = await VoiceNames.shared.recognise(split, spans: voices, samples: voiced)
+            let both = Date().timeIntervalSince(start)
+            FileHandle.standardError.write(String(format: "%.1f s of sound: words %.2f s, words and voices %.2f s\n",
+                                                  Double(voiced.count) / Engine.sampleRate, alone, both).data(using: .utf8)!)
+            print(Voices.labelled(split.turns, names: names) ?? Cleanup.clean(read.text))
             exit(0)
         } catch {
             FileHandle.standardError.write("\(error.localizedDescription)\n".data(using: .utf8)!)

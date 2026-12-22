@@ -93,6 +93,10 @@ inside a window has a shadow.
 
 - **Island:** the mark made large. At rest a short dark bar; listening, the voice as bars; done, ✓ and the count.
 - **Card:** a title with a mark, a sentence, a ✕ in a ring that is the card's time running out, one answer on the right.
+- **Fields in a card:** one per new voice, 30 tall, 8 round, filled with `lit`, brighter under the pointer, no border;
+  `light` with black text while it has the keyboard. Above each, what the voice said in `dim`. The card takes the keyboard
+  only for a click in a field or ⌥N; then Tab goes round the fields, Return saves, Esc closes, and the ring around ✕ goes,
+  since nothing runs out while a name is being written.
 - **Time running out:** one sign only, the ring around ✕: 28 on a card, 22 at the end of a line with an action. Never a
   draining fill, a bar or a countdown in words.
 - **Switch in a card:** a mark and a word, no box: dim when off, `on` green when on, the `lit` light under the pointer

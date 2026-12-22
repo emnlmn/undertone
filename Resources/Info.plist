@@ -41,6 +41,6 @@
 		<string>de</string>
 	</array>
 	<key>NSHumanReadableCopyright</key>
-	<string>Speech model: NVIDIA Parakeet TDT 0.6B v3 (CC-BY-4.0), Core ML conversion by FluidInference (CC-BY-4.0), FluidAudio (Apache-2.0).</string>
+	<string>Speech model: NVIDIA Parakeet TDT 0.6B v3 (CC-BY-4.0), Core ML conversion by FluidInference (CC-BY-4.0), FluidAudio (Apache-2.0). Voices model: NVIDIA Nemotron 3 Diarization (OpenMDW-1.1). Voiceprints: CAM++ by Alibaba, 3D-Speaker and FunASR (Apache-2.0). Core ML conversions by FluidInference.</string>
 </dict>
 </plist>

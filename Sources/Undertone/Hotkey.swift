@@ -105,6 +105,7 @@ final class GlobalShortcut {
     private static var handlerInstalled = false
 
     private var ref: EventHotKeyRef?
+    private var id: UInt32 = 0
 
     /// `keyCode` is a virtual key (kVK_ANSI_M), `modifiers` Carbon's (optionKey, cmdKey…).
     init?(keyCode: Int, modifiers: Int, action: @escaping () -> Void) {
@@ -115,6 +116,14 @@ final class GlobalShortcut {
         guard RegisterEventHotKey(UInt32(keyCode), UInt32(modifiers), hotKeyID, GetApplicationEventTarget(), 0, &ref) == noErr
         else { return nil }
         Self.actions[id] = action
+        self.id = id
+    }
+
+    /// Gives the keystroke back to the front app, for a shortcut that lasts only as long as what it answers.
+    func remove() {
+        if let ref { UnregisterEventHotKey(ref) }
+        ref = nil
+        Self.actions[id] = nil
     }
 
     private static func installHandler() {

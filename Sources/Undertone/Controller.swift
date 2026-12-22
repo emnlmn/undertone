@@ -80,6 +80,10 @@ final class Controller {
         history = History.load(from: Paths.history)
         menu = StatusMenu(controller: self)
         Smart.warmUp()
+        Voices.apply()
+        VoiceNames.shared.onProblem = { [weak self] why in
+            self?.overlay.banner(String(localized: "The voices could not be saved"), detail: why, for: 8)
+        }
         Updates.shared.start()
 
         overlay.model.onMicrophone = { [weak self] in self?.handle(.click) }
@@ -433,6 +437,28 @@ final class Controller {
             var on = state != "offer-zoom-off"
             overlay.offer(String(localized: "Call on \(name)"), line: String(localized: "Take notes of it on this Mac?"), mark: name, for: 600,
                           slides: on, toggleSlides: { on.toggle(); return on }, take: {}, decline: {})
+        case "names", "names3", "names-keys":
+            let said = ["Allora, cominciamo dalla riunione di ieri, avete visto i numeri?", "Sì, li ho guardati stamattina.", "Io ho qualche dubbio."]
+            overlay.askNames(said.prefix(state == "names" ? 1 : 3).enumerated().map { .init(id: $0 + 1, words: $1) }, for: 60,
+                             save: { print("saved", $0.sorted { $0.key < $1.key }) }, decline: { print("declined") })
+            if state == "names-keys" {
+                // Tab into the first field, a name, Tab, another; then Return after 6 s.
+                let steps: [[(code: Int, text: String)]] = [
+                    [(kVK_Tab, "\t")], "Anna".map { (0, String($0)) }, [(kVK_Tab, "\t")], "Bruno".map { (0, String($0)) },
+                ]
+                for (i, keys) in steps.enumerated() {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6 * Double(i + 1)) { [overlay] in overlay.previewKeys(keys) }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [overlay] in overlay.previewKeys([(kVK_Return, "\r")]) }
+            }
+        case "guess":
+            overlay.askNames([.init(id: 1, words: "Allora, la pagina iniziale di un fascicolo", name: "Emanuele", guess: "Emanuele"),
+                              .init(id: 2, words: "Sì, per quanto riguarda le dichiarazioni", name: "Giulia", guess: "Giulia")],
+                             for: 60, save: { print("saved", $0) }, decline: {})
+        case "rename":
+            // Without taking the keyboard: the card as `renameVoice` fills it.
+            overlay.previewNaming(.init(id: 1, words: "", name: "Giulia"), title: String(localized: "Rename \("Giulia")"),
+                                  detail: String(localized: "The name written before what this person says."))
         case "always":
             overlay.show(.listening(handsFree: true, note: true, since: Date().addingTimeInterval(-4)))
             overlay.banner(String(localized: "Auto-start in Zoom calls?"),
@@ -731,6 +757,36 @@ final class Controller {
         Insertion.isLongEnough(sampleCount: samples.count, sampleRate: Engine.sampleRate) && !Level.isSilent(samples)
     }
 
+    /// Once "✓ 23 words" has had its moment, asks the names of the voices the dictation had and Undertone does not know. Not over
+    /// a dictation or a note that began meanwhile: the menu has them until the next one.
+    private func askNames() {
+        let unknown = VoiceNames.shared.unknown
+        guard !unknown.isEmpty else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            guard session == nil, writing == 0, !notetaker.isRunning else { return }
+            overlay.askNames(unknown.map { .init(id: $0.number, words: $0.words, name: $0.guess ?? "", guess: $0.guess ?? "") }) { names in
+                for heard in unknown { if let name = names[heard.number] { VoiceNames.shared.teach(heard, name) } }
+            } decline: {
+                VoiceNames.shared.decline(unknown)
+            }
+        }
+    }
+
+    /// From the menu: whose voice one of the last dictation is, in the same card.
+    func nameVoice(_ heard: VoiceNames.Heard) {
+        overlay.editName(.init(id: heard.number, words: heard.words, name: heard.name ?? heard.guess ?? ""), title: String(localized: "Whose voice is this?")) {
+            VoiceNames.shared.teach(heard, $0)
+        }
+    }
+
+    func renameVoice(_ person: String) {
+        overlay.editName(.init(id: 1, words: "", name: person), title: String(localized: "Rename \(person)"),
+                         detail: String(localized: "The name written before what this person says.")) {
+            VoiceNames.shared.rename(person, to: $0)
+        }
+    }
+
     /// Reads the recording and types the text.
     private func write(_ samples: [Float], _ session: Session) {
         overlay.dismissBanner()
@@ -749,9 +805,20 @@ final class Controller {
                     overlay.banner(String(localized: "Nothing heard."), for: 1.5)
                     return
                 }
-                let (transcript, took) = try await engine.transcribe(voiced)
-                let polished = await Smart.polish(Cleanup.clean(transcript), enabled: Smart.inDictation)
-                guard let text = Insertion.text(from: polished) else {
+                // The voices are told apart while the words are read. With two or more, each turn is a line with its voice, and
+                // Smart Cleanup, made for one person's sentences, leaves it as it is.
+                async let spans = Voices.enabled ? Voices.shared.spans(voiced) : []
+                let (transcript, took, timed) = try await engine.transcribe(voiced)
+                let voices = await spans
+                let split = Turns.split(timed, voices)
+                let names = await VoiceNames.shared.recognise(split, spans: voices, samples: voiced)
+                let written: String
+                if let labelled = Voices.labelled(split.turns, names: names) {
+                    written = labelled
+                } else {
+                    written = await Smart.polish(Cleanup.clean(transcript), enabled: Smart.inDictation)
+                }
+                guard let text = Insertion.text(from: written) else {
                     caretLine.dismiss()
                     overlay.banner(String(localized: "Nothing heard."), for: 1.5)
                     return
@@ -761,6 +828,7 @@ final class Controller {
                 Inserter.insert(text)
                 setup.written = .init(words: words, seconds: took)
                 if self.session == nil, !notetaker.isRunning { overlay.showDone(words: words, seconds: took) }
+                if split.voices.count > 1 { askNames() }
                 history.add(Dictation(date: session.at, text: text, seconds: seconds, app: session.app))
                 do { try history.save(to: Paths.history) } catch {
                     log.error("History not saved: \(error.localizedDescription, privacy: .public)")

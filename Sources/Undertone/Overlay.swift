@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Observation
 import SwiftUI
 import UndertoneCore
@@ -21,8 +22,10 @@ import UndertoneCore
 /// - Done: "✓ | 23 words · 0.2 s" for a moment, then rest.
 /// - The line under it: a sentence for a few seconds, with an action (Undo, Copy) whose time runs out, and a close button.
 ///
-/// It lives in a panel that never becomes key and never activates Undertone, so a click on it leaves the focus in the field being
-/// dictated into. The panel is only a little bigger than what it shows, so it does not take clicks meant for the apps below.
+/// - New voices: after a dictation with voices it does not know, a card with a field for the name of each.
+///
+/// It lives in a panel that never activates Undertone and becomes key only for a click in one of those fields, so any other click
+/// on it leaves the focus in the field being dictated into. The panel is only a little bigger than what it shows, so it does not take clicks meant for the apps below.
 @MainActor
 final class Overlay {
     enum Mode: Equatable {
@@ -33,6 +36,25 @@ final class Overlay {
         /// A call may have begun: the pill opens into the offer to take notes. `title` says what was seen ("Call on Zoom",
         /// "Mic on in Chrome").
         case offer(title: String)
+        /// A dictation had voices with no name yet: a card asks for them, `count` fields.
+        case naming(count: Int)
+
+        /// A card that closes by itself when its time runs out.
+        var isCard: Bool {
+            switch self {
+            case .offer, .naming: true
+            default: false
+            }
+        }
+    }
+
+    /// A voice the card asks the name of: its number in the text, something it said, and what is typed so far.
+    struct NewVoice: Identifiable, Equatable {
+        let id: Int
+        let words: String
+        var name = ""
+        /// The name it was proposed with, to confirm or correct; empty when there is none.
+        var guess = ""
     }
 
     /// A line above the pill. With `detail` it is an alert: what went wrong and why, with ✕.
@@ -76,6 +98,18 @@ final class Overlay {
         /// The offer's Slides switch: nil without one (no shared screens to keep), else whether it is on.
         var offerSlides: Bool?
         var onToggleSlides: () -> Void = {}
+        /// The voices the naming card asks about.
+        var newVoices: [NewVoice] = []
+        /// The voice whose field has the keyboard; nil when the front app has it.
+        var naming: Int? { didSet { if naming != oldValue { onNaming() } } }
+        var onNaming: () -> Void = {}
+        var named: Bool { newVoices.contains { !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
+        /// Someone is writing names: the card waits for them, with no time to run out.
+        var writingNames: Bool { naming != nil || newVoices.contains { $0.name != $0.guess } }
+        var onSaveNames: () -> Void = {}
+        /// The naming card's title and sentence.
+        var namingTitle = ""
+        var namingDetail = ""
         /// How much voice each bar holds, in seconds.
         static let step: TimeInterval = 0.1
         /// The voice, one level per slot of `step`, the newest last.
@@ -101,7 +135,7 @@ final class Overlay {
     }
 
     /// The SwiftUI view's fixed size: room for the widest line and the open island with the line under it.
-    static let canvas = CGSize(width: 640, height: 260)
+    static let canvas = CGSize(width: 640, height: 500)
 
     /// What the island holds on each side, and how wide each side is: `left` 0 is nothing on the left.
     struct Wings: Equatable {
@@ -134,7 +168,7 @@ final class Overlay {
         case .writing: return Wings(left: Metrics.button, right: Metrics.tone)
         case .done(let words, let seconds): return Wings(left: Metrics.button, right: Done.width(words: words, seconds: seconds))
         // The offer is a card under the island; the island stays at rest over it.
-        case .offer: return nil
+        case .offer, .naming: return nil
         }
     }
 
@@ -174,6 +208,10 @@ final class Overlay {
     private var doneWork: DispatchWorkItem?
     private var shrinkWork: DispatchWorkItem?
     private var screen: NSScreen?
+    /// The naming card was opened from the menu: a click elsewhere closes it.
+    private var closesOnResign = false
+    /// ⌥N, while the naming card is up.
+    private var nameShortcut: GlobalShortcut?
 
     /// Whether the idle pill shows; when not, the pill appears only while a dictation is open or a line is up.
     var showsWhenIdle: Bool {
@@ -213,11 +251,11 @@ final class Overlay {
                 island.height = max(island.height, 14)
             }
             let top = hover.bounds.height
-            if case .offer = self.model.mode {
-                let height = island.height + PillView.gap + Offer.size.height
+            if let card = PillView.cardSize(self.model.mode) {
+                let height = island.height + PillView.gap + card.height
                 return NSRect(
-                    x: (hover.bounds.width - Offer.size.width) / 2, y: top - height,
-                    width: Offer.size.width, height: height
+                    x: (hover.bounds.width - card.width) / 2, y: top - height,
+                    width: card.width, height: height
                 ).insetBy(dx: -4, dy: -4)
             }
             return NSRect(
@@ -229,7 +267,7 @@ final class Overlay {
             guard let self, self.model.hovering != inside else { return }
             self.model.hovering = inside
             if !inside { self.model.overNote = false }
-            self.holdOffer(inside)
+            self.holdCard()
             self.refresh()
         }
         hover.onMove = { [weak self] fraction in
@@ -243,6 +281,13 @@ final class Overlay {
             }
         }
         panel.contentView = hover
+        model.onNaming = { [weak self] in self?.holdCard() }
+        panel.onKey = { [weak self] key in self?.nameKey(key) ?? false }
+        panel.onResign = { [weak self] in
+            guard let self else { return }
+            self.model.naming = nil
+            if self.closesOnResign { self.endCard() }
+        }
 
         model.onBannerAction = { [weak self] in
             let action = self?.bannerAction
@@ -266,6 +311,7 @@ final class Overlay {
 
     func show(_ mode: Mode) {
         doneWork?.cancel()
+        if case .naming = model.mode, model.mode != mode { closeNaming() }
         if mode == .writing, model.mode != .writing { model.readingSince = Date() }
         switch (model.mode, mode) {
         case (.listening, .listening), (.listening, .writing), (.writing, .writing):
@@ -305,17 +351,17 @@ final class Overlay {
             NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
         }
         model.onTakeNotes = { [weak self] in
-            self?.endOffer()
+            self?.endCard()
             take()
         }
         model.onDecline = { [weak self] in
-            self?.endOffer()
+            self?.endCard()
             decline()
         }
         model.offerDuration = seconds
         model.offerFrozen = nil
         show(.offer(title: title))
-        runOffer(for: seconds)
+        runCard(for: seconds)
         // VoiceOver hears it: the pill never takes the focus, so nothing else would tell it.
         NSAccessibility.post(
             element: NSApp as Any, notification: .announcementRequested,
@@ -323,33 +369,145 @@ final class Overlay {
         )
     }
 
-    private func runOffer(for seconds: TimeInterval) {
+    /// The card that asks the names of the voices of the dictation just written, one field each, for `seconds`. Its time stops
+    /// while the pointer is on it, a field has the keyboard, or a name is typed and not saved. `save` gets the names typed, by
+    /// voice; `decline` is ✕ or Esc, not the time running out.
+    func askNames(_ voices: [NewVoice], for seconds: TimeInterval = 10, save: @escaping ([Int: String]) -> Void, decline: @escaping () -> Void) {
+        guard model.mode == .idle else { return }
+        showNaming(voices, title: NamingCard.title(voices.prefix(NamingCard.most)), detail: NamingCard.detail, for: seconds, save: save, decline: decline)
+    }
+
+    /// The same card opened by the owner, from the menu, for one voice: with the keyboard at once, and closed like a menu by a
+    /// click elsewhere.
+    func editName(_ voice: NewVoice, title: String, detail: String = NamingCard.detail, save: @escaping (String) -> Void) {
+        switch model.mode {
+        case .idle, .done, .offer, .naming: break
+        case .listening, .writing: return
+        }
+        show(.idle)
+        showNaming([voice], title: title, detail: detail, for: 10, save: { if let name = $0[voice.id] { save(name) } }, decline: {})
+        startNaming()
+        closesOnResign = true
+    }
+
+    private func showNaming(
+        _ voices: [NewVoice], title: String, detail: String, for seconds: TimeInterval,
+        save: @escaping ([Int: String]) -> Void, decline: @escaping () -> Void
+    ) {
+        guard !voices.isEmpty else { return }
+        dismissBanner()
+        closesOnResign = false
+        model.namingTitle = title
+        model.namingDetail = detail
+        model.newVoices = Array(voices.prefix(NamingCard.most))
+        model.naming = nil
+        model.onSaveNames = { [weak self] in
+            guard let self else { return }
+            var names: [Int: String] = [:]
+            for voice in self.model.newVoices {
+                let name = voice.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !name.isEmpty { names[voice.id] = name }
+            }
+            guard !names.isEmpty else { return }
+            self.endCard()
+            save(names)
+        }
+        model.onDecline = { [weak self] in
+            self?.endCard()
+            decline()
+        }
+        model.offerDuration = seconds
+        model.offerFrozen = nil
+        panel.takesKeys = true
+        nameShortcut = GlobalShortcut(keyCode: kVK_ANSI_N, modifiers: optionKey) { [weak self] in self?.startNaming() }
+        show(.naming(count: model.newVoices.count))
+        runCard(for: seconds)
+        NSAccessibility.post(
+            element: NSApp as Any, notification: .announcementRequested,
+            userInfo: [.announcement: title, .priority: NSAccessibilityPriorityLevel.high.rawValue]
+        )
+    }
+
+    /// Gives the keyboard back to the app in front: a panel that is key keeps it until it leaves the screen.
+    private func closeNaming() {
+        closesOnResign = false
+        let key = panel.isKeyWindow
+        panel.takesKeys = false
+        nameShortcut?.remove()
+        nameShortcut = nil
+        // The voices stay until the next card: this one still shows them while it leaves.
+        model.naming = nil
+        if key { panel.orderOut(nil) }
+    }
+
+    /// For `--preview rename`: the menu's card, without the keyboard.
+    func previewNaming(_ voice: NewVoice, title: String, detail: String) {
+        showNaming([voice], title: title, detail: detail, for: 60, save: { _ in }, decline: {})
+        model.naming = voice.id
+    }
+
+    /// For `--preview names-keys`: hands the card keystrokes directly, without taking the keyboard from the front app.
+    func previewKeys(_ keys: [(code: Int, text: String)]) {
+        for key in keys {
+            guard let event = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber, context: nil,
+                characters: key.text, charactersIgnoringModifiers: key.text, isARepeat: false, keyCode: UInt16(key.code)
+            ) else { continue }
+            panel.sendEvent(event)
+        }
+    }
+
+    /// ⌥N: the keyboard goes to the first field with no name.
+    private func startNaming() {
+        guard case .naming = model.mode, model.naming == nil else { return }
+        panel.makeKey()
+        model.naming = (model.newVoices.first { $0.name.isEmpty } ?? model.newVoices.first)?.id
+    }
+
+    /// The card's own keys, while it has the keyboard: Tab and Shift-Tab go round the fields, Return saves the names written,
+    /// Esc is ✕. A floating panel has no key loop or default button to do it.
+    private func nameKey(_ key: PillPanel.Key) -> Bool {
+        guard case .naming = model.mode else { return false }
+        switch key {
+        case .next, .previous:
+            let ids = model.newVoices.map(\.id)
+            guard let at = ids.firstIndex(where: { $0 == model.naming }) else { model.naming = ids.first; return true }
+            model.naming = ids[(at + (key == .next ? 1 : ids.count - 1)) % ids.count]
+        case .confirm: model.onSaveNames()
+        case .cancel: model.onDecline()
+        }
+        return true
+    }
+
+    private func runCard(for seconds: TimeInterval) {
         doneWork?.cancel()
         model.offerDeadline = Date().addingTimeInterval(seconds)
-        let work = DispatchWorkItem { [weak self] in self?.endOffer() }
+        let work = DispatchWorkItem { [weak self] in self?.endCard() }
         doneWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
 
-    /// The pointer on the offer stops its time; leaving gives back what was left, never less than three seconds.
-    private func holdOffer(_ held: Bool) {
-        guard case .offer = model.mode, let deadline = model.offerDeadline else { return }
-        if held {
+    /// The pointer on a card stops its time, and so does the keyboard in it; leaving gives back what was left, never less than
+    /// three seconds.
+    private func holdCard() {
+        guard model.mode.isCard, let deadline = model.offerDeadline else { return }
+        if model.hovering || model.writingNames {
+            guard model.offerFrozen == nil else { return }
             doneWork?.cancel()
             model.offerFrozen = max(0, deadline.timeIntervalSinceNow) / model.offerDuration
         } else if let frozen = model.offerFrozen {
             model.offerFrozen = nil
             let left = max(3, frozen * model.offerDuration)
             model.offerDuration = left / max(frozen, 0.01)
-            runOffer(for: left)
+            runCard(for: left)
         }
     }
 
     /// The offer goes away (its call ended before an answer).
-    func withdrawOffer() { endOffer() }
+    func withdrawOffer() { endCard() }
 
-    private func endOffer() {
-        guard case .offer = model.mode else { return }
+    private func endCard() {
+        guard model.mode.isCard else { return }
         model.offerDeadline = nil
         model.offerFrozen = nil
         show(.idle)
@@ -453,9 +611,9 @@ final class Overlay {
         var size = NSSize(
             width: max(island.width + 2 * PillView.margin, 84), height: max(island.height, notch?.height ?? 14) + PillView.margin
         )
-        if case .offer = model.mode {
-            size.width = max(size.width, Offer.size.width + 2 * PillView.room)
-            size.height += PillView.gap + Offer.size.height + PillView.room
+        if let card = PillView.cardSize(model.mode) {
+            size.width = max(size.width, card.width + 2 * PillView.room)
+            size.height += PillView.gap + card.height + PillView.room
         } else if let banner = model.banner {
             size.width = max(size.width, BannerView.widest + 2 * PillView.room)
             size.height += BannerView.height(banner) + PillView.gap + PillView.room
@@ -507,7 +665,8 @@ final class Overlay {
 
 // MARK: The panel
 
-/// A borderless panel that floats over every app and Space, takes clicks, and never becomes key or activates the app.
+/// A borderless panel that floats over every app and Space, takes clicks, and never activates the app. It takes the keyboard only
+/// while a card has fields, and then only for a click in one or ⌥N.
 private final class PillPanel: NSPanel {
     init() {
         super.init(
@@ -529,7 +688,34 @@ private final class PillPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
     }
 
-    override var canBecomeKey: Bool { false }
+    enum Key { case next, previous, confirm, cancel }
+
+    var takesKeys = false
+    /// Tab, Return and Esc before the field sees them; false leaves the key to it.
+    var onKey: (Key) -> Bool = { _ in false }
+    var onResign: () -> Void = {}
+    override var canBecomeKey: Bool { takesKeys }
+
+    override func resignKey() {
+        super.resignKey()
+        onResign()
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        // While an input method composes (an accent, Japanese), these keys are its own.
+        if event.type == .keyDown, (firstResponder as? NSTextView)?.hasMarkedText() != true, let key = Self.key(event), onKey(key) { return }
+        super.sendEvent(event)
+    }
+
+    private static func key(_ event: NSEvent) -> Key? {
+        guard event.modifierFlags.isDisjoint(with: [.command, .option, .control]) else { return nil }
+        switch Int(event.keyCode) {
+        case kVK_Tab: return event.modifierFlags.contains(.shift) ? .previous : .next
+        case kVK_Return, kVK_ANSI_KeypadEnter: return .confirm
+        case kVK_Escape: return .cancel
+        default: return nil
+        }
+    }
     override var canBecomeMain: Bool { false }
     /// It stays where it is put, over the menu bar, instead of being pushed under it.
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
@@ -624,6 +810,15 @@ private struct PillView: View {
     /// Room around a card or a line under the island, for its shadow to fade out in before the panel's edge.
     static let room: CGFloat = 40
 
+    /// The most room the card of a mode takes; nil for a mode without one.
+    static func cardSize(_ mode: Overlay.Mode) -> CGSize? {
+        switch mode {
+        case .offer: Offer.size
+        case .naming(let count): NamingCard.size(count)
+        default: nil
+        }
+    }
+
     let model: Overlay.Model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The light behind the button under the pointer: one, that slides from button to button.
@@ -652,6 +847,9 @@ private struct PillView: View {
                 toggleSlides: model.onToggleSlides, take: model.onTakeNotes, decline: model.onDecline
             )
             .transition(reduceMotion ? .opacity : .scale(scale: 0.94, anchor: .top).combined(with: .opacity))
+        } else if case .naming = model.mode {
+            NamingCard(model: model)
+                .transition(reduceMotion ? .opacity : .scale(scale: 0.94, anchor: .top).combined(with: .opacity))
         } else if let banner = model.banner {
             BannerView(banner: banner, onAction: model.onBannerAction, onSecondary: model.onBannerSecondary, onClose: model.onBannerClose)
                 .id(banner.id)
@@ -698,7 +896,7 @@ private struct PillView: View {
         case .idle: model.hovering ? .buttons : wings != nil ? .progress : .rest
         case .listening, .writing: .voice
         case .done: .done
-        case .offer: .rest
+        case .offer, .naming: .rest
         }
     }
 
@@ -740,7 +938,7 @@ private struct PillView: View {
             Glyph(symbol: "mic.fill", dim: true)
         case .done:
             Glyph(symbol: "checkmark", dim: false)
-        case .offer:
+        case .offer, .naming:
             EmptyView()
         }
     }
@@ -777,7 +975,7 @@ private struct PillView: View {
             bars(reading: true)
         case .done(let words, let seconds):
             Done(words: words, seconds: seconds)
-        case .offer:
+        case .offer, .naming:
             EmptyView()
         }
     }
@@ -1064,10 +1262,14 @@ struct Card<Mark: View, Actions: View>: View {
     var duration: TimeInterval = 0
     /// The share of time left, held still while the pointer is on the card.
     var frozen: Double?
+    /// The card waits for an answer, however long: ✕ has no ring.
+    var waits = false
     /// Whether there is an answer beside ✕: without one the card ends under its sentence.
     var answered = true
     /// A control at the start of the answers' row, apart from them: the offer's Slides switch.
     var accessory: AnyView?
+    /// Between the sentence and the answers: the fields of the naming card.
+    var fields: AnyView?
     let close: () -> Void
     @ViewBuilder let mark: Mark
     @ViewBuilder let actions: Actions
@@ -1085,7 +1287,7 @@ struct Card<Mark: View, Actions: View>: View {
                     .foregroundStyle(.white)
                     .lineLimit(1)
                 Spacer(minLength: 12)
-                CloseRing(deadline: deadline, duration: duration, frozen: frozen, action: close)
+                CloseRing(deadline: deadline, duration: duration, frozen: frozen, bare: waits, action: close)
             }
             .frame(height: 28)
             Text(detail)
@@ -1095,6 +1297,7 @@ struct Card<Mark: View, Actions: View>: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 6)
                 .padding(.trailing, 24)
+            fields
             if answered {
                 HStack(spacing: 8) {
                     accessory
@@ -1122,13 +1325,15 @@ private struct CloseRing: View {
     let duration: TimeInterval
     let frozen: Double?
     var size: CGFloat = 28
+    /// Without the ring: nothing runs out.
+    var bare = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             ZStack {
-                Circle().strokeBorder(.white.opacity(0.22), lineWidth: 1.5)
-                if let deadline, duration > 0 {
+                Circle().strokeBorder(.white.opacity(bare ? 0 : 0.22), lineWidth: 1.5)
+                if let deadline, duration > 0, !bare {
                     TimelineView(.animation(minimumInterval: 1 / 30, paused: frozen != nil)) { context in
                         let left = frozen ?? max(0, min(1, deadline.timeIntervalSince(context.date) / duration))
                         Circle()
@@ -1144,6 +1349,7 @@ private struct CloseRing: View {
             }
             .frame(width: size, height: size)
             .contentShape(Circle())
+            .animation(Style.fade, value: bare)
         }
         .buttonStyle(PillPress())
         .accessibilityLabel(String(localized: "Dismiss"))
@@ -1160,6 +1366,143 @@ private struct CardButton: ViewModifier {
             .frame(height: 30)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Style.light))
             .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+}
+
+/// The voices a dictation had and Undertone does not know: what each said and a field for its name. Clicked into, or with ⌥N, it
+/// is all keyboard: Tab goes round the fields, Return saves the names written, Esc is ✕. Names left empty are not saved.
+private struct NamingCard: View {
+    let model: Overlay.Model
+    @FocusState private var field: Int?
+
+    /// More voices than this are named from the menu.
+    static let most = 4
+    private static let row: CGFloat = 12 + 16 + 5 + 30
+
+    static func size(_ count: Int) -> CGSize {
+        CGSize(width: Card<EmptyView, EmptyView>.width, height: Card<EmptyView, EmptyView>.height + CGFloat(count) * row)
+    }
+
+    static var detail: String { String(localized: "Only a voiceprint stays, on this Mac. Ask the person first.") }
+
+    static func title(_ voices: ArraySlice<Overlay.NewVoice>) -> String {
+        let count = voices.count
+        // Every name proposed: only a yes is asked.
+        if voices.allSatisfy({ !$0.guess.isEmpty }) {
+            return count == 1 ? String(localized: "Is this \(voices.first?.guess ?? "")?") : String(localized: "Are these the right names?")
+        }
+        return count == 1 ? String(localized: "New voice. Who is it?") : String(localized: "\(count) new voices. Who are they?")
+    }
+
+    var body: some View {
+        Card(
+            title: model.namingTitle, detail: model.namingDetail,
+            deadline: model.offerDeadline, duration: model.offerDuration, frozen: model.offerFrozen,
+            waits: model.writingNames, fields: AnyView(fields), close: model.onDecline
+        ) {
+            Image(systemName: "waveform").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                .frame(width: 17, height: 17)
+                .accessibilityHidden(true)
+        } actions: {
+            Button(action: model.onSaveNames) {
+                HStack(spacing: 6) {
+                    Text("Save")
+                    Text(verbatim: "↩").fontWeight(.heavy).foregroundStyle(.black.opacity(0.55))
+                }
+                .modifier(CardButton())
+            }
+            .buttonStyle(PillPress())
+            .opacity(model.named ? 1 : 0.4)
+            .disabled(!model.named)
+            .animation(Style.fade, value: model.named)
+            .accessibilityLabel(String(localized: "Save"))
+        }
+        .onChange(of: field) { _, now in if model.naming != now { model.naming = now } }
+        .onChange(of: model.naming) { _, now in if field != now { field = now } }
+    }
+
+    /// By the voice, not by its place in the list, so a field on its way out never reads past a shorter list.
+    private func name(of id: Int) -> Binding<String> {
+        Binding {
+            model.newVoices.first { $0.id == id }?.name ?? ""
+        } set: { name in
+            if let index = model.newVoices.firstIndex(where: { $0.id == id }) { model.newVoices[index].name = name }
+        }
+    }
+
+    private var fields: some View {
+        ForEach(model.newVoices) { voice in
+            VStack(alignment: .leading, spacing: 5) {
+                // A person renamed from the menu has no words to show.
+                if !voice.words.isEmpty {
+                    (Text("Voice \(voice.id)").fontWeight(.semibold) + Text(verbatim: "  “\(voice.words)”"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Style.dim)
+                        .lineLimit(1)
+                        .frame(height: 16)
+                }
+                NameField(
+                    name: name(of: voice.id), active: model.naming == voice.id,
+                    // The way in without the mouse, on the first field until the card has the keyboard.
+                    key: model.writingNames || voice.id != model.newVoices.first?.id ? nil : "⌥N"
+                )
+                .focused($field, equals: voice.id)
+                .accessibilityLabel(String(localized: "Name of voice \(voice.id)"))
+            }
+            .padding(.top, 12)
+            .padding(.trailing, 4)
+        }
+    }
+}
+
+/// A field in a card: `lit` at rest, a little brighter under the pointer, and off-white with dark text while it has the keyboard,
+/// so where the typing goes is plain. The whole of it takes the click, not only the line of text.
+private struct NameField: View {
+    @Binding var name: String
+    let active: Bool
+    let key: String?
+    @State private var hovering = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            TextField("", text: $name)
+                .textFieldStyle(.plain)
+                // Its own placeholder: the system's is too dark to read on paper, whatever colour it is given.
+                .background(alignment: .leading) {
+                    if name.isEmpty {
+                        Text("Name").foregroundStyle(active ? .black.opacity(0.6) : .white.opacity(0.6)).accessibilityHidden(true)
+                    }
+                }
+                .foregroundStyle(active ? .black : .white)
+                .tint(active ? .black : .white)
+                .focused($focused)
+                // The system's selection for dark text on light, or for the reverse.
+                .environment(\.colorScheme, active ? .light : .dark)
+            if let key {
+                Text(verbatim: key).fontWeight(.heavy).foregroundStyle(Style.dim).accessibilityHidden(true)
+            }
+        }
+        .font(.system(size: 13))
+        .padding(.horizontal, 10)
+        .frame(height: 30)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(active ? Style.light : .white.opacity(hovering ? 0.2 : 0.13))
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .onTapGesture { focused = true }
+        .onHover { hovering = $0 }
+        .pointerStyleText()
+        .animation(Style.fade, value: active)
+        .animation(Style.fade, value: hovering)
+    }
+}
+
+private extension View {
+    /// The I-beam over the whole field, where the system can say it (macOS 15).
+    @ViewBuilder func pointerStyleText() -> some View {
+        if #available(macOS 15, *) { pointerStyle(.horizontalText) } else { self }
     }
 }
 

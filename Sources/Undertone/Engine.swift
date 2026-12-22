@@ -74,8 +74,8 @@ actor Engine {
     }
 
     /// The text of 16 kHz mono samples. A recording under one second is padded with silence: the model refuses very short input.
-    /// The text and how long the model took to read it, in seconds.
-    func transcribe(_ samples: [Float], quietly: Bool = false) async throws -> (text: String, seconds: Double) {
+    /// The text, how long the model took to read it, in seconds, and the words with their times.
+    func transcribe(_ samples: [Float], quietly: Bool = false) async throws -> (text: String, seconds: Double, words: [Turns.Word]) {
         guard let manager else { throw Failure.notReady }
         var audio = samples
         let shortest = Int(Self.sampleRate)
@@ -83,6 +83,7 @@ actor Engine {
         var state = TdtDecoderState.make(decoderLayers: await manager.decoderLayerCount)
         let result = try await manager.transcribe(audio, decoderState: &state, language: SpokenLanguage.chosen)
         if !quietly { log.info("Read \(Double(samples.count) / Self.sampleRate, format: .fixed(precision: 1)) s of speech in \(result.processingTime, format: .fixed(precision: 2)) s") }
-        return (result.text, result.processingTime)
+        let words = buildWordTimings(from: result.tokenTimings ?? []).map { Turns.Word($0.word, start: $0.startTime, end: $0.endTime) }
+        return (result.text, result.processingTime, words)
     }
 }

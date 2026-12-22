@@ -9,8 +9,8 @@ let package = Package(
         .executable(name: "Undertone", targets: ["Undertone"]),
     ],
     dependencies: [
-        // Parakeet TDT on Core ML (Neural Engine). `traits: []` links ASR and VAD only: no TTS, no diarizer, no NeMo text engine.
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.7", traits: []),
+        // Parakeet TDT on Core ML (Neural Engine). The `Diarizer` trait adds the voices model to ASR and VAD: no TTS, no NeMo text engine.
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.7", traits: ["Diarizer"]),
     ],
     targets: [
         // Pure logic, no AppKit and no audio: the fn gesture, the vocabulary, the history, the level meter, the text that is inserted.

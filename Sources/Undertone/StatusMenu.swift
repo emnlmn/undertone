@@ -67,6 +67,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(submenu(String(localized: "Microphone"), microphoneMenu()))
         menu.addItem(submenu(String(localized: "Spoken Language") + (SpokenLanguage.chosen.map { ": " + SpokenLanguage.name($0) } ?? ""), languageMenu()))
+        if Voices.enabled || !VoiceNames.shared.book.people.isEmpty {
+            menu.addItem(submenu(String(localized: "Voices"), voicesMenu()))
+        }
         menu.addItem(submenu(String(localized: "Settings"), settingsMenu()))
 
         menu.addItem(.separator())
@@ -123,6 +126,29 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         return list
     }
 
+    /// The voices of the last dictation, to give each a name, and the named ones, to rename or forget.
+    private func voicesMenu() -> NSMenu {
+        let names = VoiceNames.shared
+        let list = NSMenu()
+        list.addItem(.sectionHeader(title: String(localized: "Last Dictation")))
+        for heard in names.last {
+            let label = heard.name ?? String(localized: "Voice \(heard.number)")
+            let row = action("\(label): “\(VoiceNames.excerpt(heard.words))”") { [weak controller] in controller?.nameVoice(heard) }
+            row.toolTip = String(localized: "Click to say whose voice it is")
+            list.addItem(row)
+        }
+        if names.last.isEmpty { list.addItem(disabled(String(localized: "Dictate with someone, then name the voices here"))) }
+        guard !names.book.people.isEmpty else { return list }
+        list.addItem(.sectionHeader(title: String(localized: "Known Voices")))
+        for person in names.book.people.map(\.name) {
+            let choices = NSMenu()
+            choices.addItem(action(String(localized: "Rename…")) { [weak controller] in controller?.renameVoice(person) })
+            choices.addItem(action(String(localized: "Forget This Voice")) { names.forget(person) })
+            list.addItem(submenu(person, choices))
+        }
+        return list
+    }
+
     /// The calls notes can start in by themselves, and the apps each is seen in: Meet in any browser, so always listed; the
     /// others only when installed.
     private static let autoApps: [(name: String, bundles: Set<String>)] = [
@@ -172,6 +198,17 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         list.addItem(preview)
         if Smart.isAvailable {
             list.addItem(toggle(String(localized: "Smart Cleanup"), Smart.inDictation) { Smart.toggle(Smart.dictationKey) })
+        }
+
+        let voices = toggle(String(localized: "Tell Voices Apart"), Voices.enabled) { Voices.toggle() }
+        voices.view?.toolTip = String(localized: "When two or more people speak in a dictation, writes each one on their own line")
+        list.addItem(voices)
+        if Voices.state == .preparing || Voices.state == .failed {
+            let state = disabled(Voices.state == .preparing
+                ? String(localized: "Preparing… a few minutes the first time")
+                : String(localized: "Not ready. Turn it off and on to try again."))
+            state.indentationLevel = 1
+            list.addItem(state)
         }
 
         list.addItem(.sectionHeader(title: "Undertone"))

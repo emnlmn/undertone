@@ -84,13 +84,14 @@ Don't want it? Turn it off in **Settings › Notes › Offer Notes for Calls**. 
 ## Your data
 
 Everything stays on your Mac as plain files you can read, move or delete. The only download is the speech model, once
-(about 470 MB).
+(about 470 MB), and the voices model (about 190 MB) if you turn on **Settings › Dictation › Tell Voices Apart**.
 
 | Data | Location |
 |---|---|
 | Dictations | `~/Library/Application Support/Undertone/history.json` |
 | Meeting notes | `~/Library/Application Support/Undertone/Notes/*.md`, shared screens in a folder beside each note |
 | Vocabulary | `~/Library/Application Support/Undertone/vocabulary.txt` |
+| Named voices | `~/Library/Application Support/Undertone/voices.json`: voiceprints, never sound, only of the voices you name |
 | Models | `~/Library/Application Support/FluidAudio/Models` |
 
 ## Performance
@@ -173,6 +174,7 @@ The binary takes a few flags for checking things without the full app:
 | Flag | What it does |
 |---|---|
 | `--transcribe <audio file>` | Loads the model, prints the text of the file, exits |
+| `--voices <audio file> [earlier file]` | Prints the file as a dictation with Tell Voices Apart writes it, and the time it takes; names the voices of the earlier file for that run |
 | `--microphones` | Lists the inputs and the one a dictation would use |
 | `--preview <state>` | Holds the island in one state: `hold`, `handsfree`, `writing`, `done`, `note`, `offer`… |
 | `--onboarding <step> [model state]` | Opens the welcome at one step: `welcome`, `permissions`, `try`, `polish`, `done` |
@@ -218,6 +220,8 @@ Issues and pull requests are welcome. CI runs `swift test` and builds the app bu
 ## Credits
 
 - [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), CC-BY-4.0
+- [NVIDIA Nemotron 3 Diarization](https://huggingface.co/FluidInference/nemotron-3-diarization-coreml), OpenMDW-1.1, for Tell Voices Apart
+- [CAM++](https://www.modelscope.cn/models/iic/speech_campplus_sv_zh-cn_16k-common) by Alibaba (3D-Speaker, FunASR), Apache-2.0, for the names of the voices
 - Core ML conversion by [FluidInference](https://huggingface.co/FluidInference), CC-BY-4.0
 - [FluidAudio](https://github.com/FluidInference/FluidAudio), Apache-2.0
 
