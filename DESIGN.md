@@ -108,6 +108,9 @@ inside a window has a shadow.
   are one mark with their count. A click opens them large, one at a time with arrows, with their text to select and copy. Above, a filmstrip of every picture under the toolbar: the one of the part being read lit, the others at half;
   a click on a frame scrolls the transcript to it, and scrolling moves the light. The transcript follows what is said only
   while it is at the end; scrolled back, a floating "New text" button takes it there.
+- **Who speaks in a note:** a name in the accent colour over each turn. A voice of the others is a button, underlined under the
+  pointer; a click asks who it is, with a field and the voices already known. Its label may arrive a few seconds after its
+  words: until then the sentence goes on with the one speaking, so the text is never held back.
 - **Slides in the note's toolbar:** one plain button with two states, like a card's switch: off an empty frame and the
   word in grey, on the frame full and the word in `on` green. No switch inside a button, no green fill.
 - **Settings (paper, 840 × 660):** four pages beside a list of 15, 42 tall, whose light slides to the one open; no Save, a
@@ -126,7 +129,12 @@ inside a window has a shadow.
   numbers: the same voice, the same figure. It draws itself once from the middle; under the pointer a wave leaves the centre
   and crosses the rings, as a voice does. Still otherwise. Three to a row, 128 wide, with only the name under it: no box
   until the name is pointed at, and "…" with the rest at the corner, there with the pointer. It is never decoration for something that is not that voice.
-- **Voices model on its way (Settings):** at the foot of the list, under every page: four rings that never settle, lit from
+- **The welcome:** four moments round one figure, the owner's voiceprint, which stays on stage and changes size as the words under
+  it change. It opens on a question, answered by holding fn and speaking; twelve drifting rings settle one by one, from the
+  middle out, into the real voiceprint, and the sound crosses them outward. Letting go early loses nothing. A permission is
+  asked only when what it is for has been seen. Every step can be skipped.
+- **Whose window it is (Settings):** at the foot of the list, the mark, "Undertone" and the version.
+- **Voices model on its way (Settings):** just above it, under every page, in a place kept for it: four rings that never settle, lit from
   the middle out as it downloads, crossed by a wave as it is prepared, still for 2 s once ready, then gone. What a page says
   never changes with it, so nothing moves under the pointer.
 - **Settings' descriptions:** one line under every setting and section that its name does not explain: what it does, verb

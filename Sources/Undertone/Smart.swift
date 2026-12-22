@@ -21,8 +21,6 @@ enum Smart {
         return false
     }
 
-    /// Said wherever Smart Cleanup is turned on.
-    static let slowerNote = String(localized: "Sentences with a correction or a list take a second or two longer to appear.")
 
     static var inDictation: Bool {
         get { UserDefaults.standard.bool(forKey: dictationKey) }

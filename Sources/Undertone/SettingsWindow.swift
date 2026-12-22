@@ -177,6 +177,17 @@ private struct SettingsView: View {
             }
             Spacer()
             VoicesStatus(status: Voices.status)
+                .padding(.bottom, 10)
+            // Whose settings these are: the window has no title.
+            HStack(spacing: 10) {
+                MarkView(fill: 1, size: 16)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: "Undertone").font(.system(size: 13, weight: .semibold))
+                    Text("Version \(Updates.currentVersion)").font(.system(size: 12)).foregroundStyle(Style.dim)
+                }
+            }
+            .padding(.leading, 10)
+            .accessibilityElement(children: .combine)
         }
         .padding(.top, 56)
         .padding(.bottom, 24)
@@ -297,10 +308,6 @@ private struct GeneralPage: View {
                 }
                 Choice(title: "Welcome", line: "Review permissions and basic shortcuts.", button: "Show") { controller.showWelcome() }
             }
-            HStack(spacing: 10) {
-                MarkView(fill: 1, size: 16)
-                Text("Version \(Updates.currentVersion)").font(.system(size: 13)).foregroundStyle(Style.dim)
-            }
         }
     }
 
@@ -395,17 +402,22 @@ private struct VoicesPage: View {
     let names: VoiceNames
     let state: SettingsWindow.State
 
-    /// The voices of the last dictation with no name yet.
+    /// The voices of the last dictation or note with no name yet.
     private var unnamed: [VoiceNames.Heard] { names.last.filter { $0.name == nil } }
 
     var body: some View {
         let _ = state.changes
         Group {
-            Section {
-                Switch(title: "Tell Voices Apart", line: "Starts a new line for each speaker when several people dictate together, with their name if known. Downloads 190 MB the first time.", on: Voices.enabled) { _ in Voices.toggle(); state.changes += 1 }
+            Section("Tell Voices Apart", line: "Labels each speaker, with their name if known. Downloads 190 MB the first time.") {
+                Switch(title: "In Dictation", line: "Starts a new line for each speaker when several people dictate together.", on: Voices.inDictation) {
+                    Voices.setInDictation($0); state.changes += 1
+                }
+                Switch(title: "In Notes", line: "Divides “Them” into the people in the call, as they speak. Click a voice in the note to name it.", on: Voices.inNotes) {
+                    Voices.setInNotes($0); state.changes += 1
+                }
             }
             if !unnamed.isEmpty {
-                Section("Last Dictation") {
+                Section("New Voices") {
                     ForEach(unnamed, id: \.print) { heard in
                         HStack(spacing: 20) {
                             VoiceprintView(prints: [heard.print]).frame(width: 72, height: 72)
@@ -429,7 +441,7 @@ private struct VoicesPage: View {
                     }
                 }
             } else {
-                Section("Known Voices", line: "The people recognized in your dictations. Only the voiceprint is kept, on this Mac, not the audio.") {
+                Section("Known Voices", line: "The people recognized in your dictations and notes. Only the voiceprint is kept, on this Mac, not the audio.") {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 24), count: 3), spacing: 32) {
                         ForEach(names.book.people, id: \.name) { person in
                             PersonCard(person: person, names: names)

@@ -115,7 +115,11 @@ final class Controller {
         if noteShortcut == nil { log.error("Option-M is taken by another app") }
 
         recorder.onLevel = { [weak self] level in
-            DispatchQueue.main.async { self?.overlay.push(level: level) }
+            DispatchQueue.main.async {
+                self?.overlay.push(level: level)
+                // The figure in the welcome moves with the dictation tried there.
+                self?.setup.voice.figure.level = Double(level)
+            }
         }
         recorder.onLive = { [weak self] in
             DispatchQueue.main.async { self?.overlay.setLive() }
@@ -125,6 +129,11 @@ final class Controller {
         live.onText = { [weak self] settled, open in self?.caretLine.setText(settled: settled, open: open) }
 
         setup.retry = { [weak self] in self?.loadModel() }
+        setup.voice.isReady = { [weak self] in if case .ready = self?.model { true } else { false } }
+        setup.voice.read = { [weak self] samples in
+            guard let engine = self?.engine, let voiced = await engine.voiced(samples) else { return nil }
+            return (try? await engine.transcribe(voiced)).map { Cleanup.clean($0.text) }
+        }
         // The first time, the welcome asks for the two permissions, one at a time and with a reason; afterwards, the launch does.
         if Onboarding.isDone {
             if Permissions.microphone == .notDetermined { askMicrophone() }
@@ -139,7 +148,7 @@ final class Controller {
     func showSettings(_ page: SettingsWindow.Page? = nil) { settings.show(page) }
 
     /// The welcome again, from Settings; or, with `--onboarding`, at one of its steps for a screenshot.
-    func showWelcome(at step: Onboarding.Step = .welcome) {
+    func showWelcome(at step: Onboarding.Step = .voice) {
         welcome.show(at: step)
     }
 
@@ -239,7 +248,8 @@ final class Controller {
                 // The same choice as the offer's switch: it stays for the next calls.
                 self?.capturesSharedScreens = on
                 self?.notetaker.capturesScreen(on)
-            }
+            },
+            name: { [weak self] voice, name in self?.notetaker.name(voice, name, in: note) }
         ))
     }
 
@@ -396,6 +406,12 @@ final class Controller {
                     (callEnded ? String(localized: "Call ended · ") : "") + String(localized: "Note saved · \(words) words"),
                     action: ("Open", { [weak self] in self?.noteWindow.focus() }), for: 6
                 )
+                // Who the new voices are is asked once the line about the note has gone.
+                let heard = notetaker.heardVoices()
+                if !heard.isEmpty {
+                    VoiceNames.shared.heard(heard)
+                    askNames(after: 6.5)
+                }
             }
         }
     }
@@ -504,6 +520,13 @@ final class Controller {
             for i in 0..<turns {
                 note.transcript.final(i % 2 == 0 ? .them : .me, segment: i, start: Double(i) * 55 + 10, text: said[i % said.count])
             }
+            // `--preview notewindow voices`: the others told apart, one of them known.
+            if CommandLine.arguments.contains("voices") {
+                for i in stride(from: 0, to: turns, by: 2) {
+                    note.transcript.place(segment: i, [.init(voice: i / 2 % 3, start: Double(i) * 55 + 10, text: said[i % said.count])])
+                }
+                note.transcript.names[1] = "Anna"
+            }
             if CommandLine.arguments.contains("ended") {
                 note.ended = Date()
                 note.canResume = true
@@ -606,6 +629,8 @@ final class Controller {
     // MARK: The gesture
 
     private func handle(_ event: HoldGesture.Event) {
+        // The welcome draws a voice while fn is held: that is not a dictation.
+        if welcome.takes(event) { return }
         // While a note is taken fn does not dictate (the note would hear it, and Escape in a call must not end the note).
         if notetaker.isRunning {
             if case .fnDown = event { overlay.banner(String(localized: "The Notetaker is listening · ⌥M ends it"), for: 2) }
@@ -702,6 +727,7 @@ final class Controller {
         let session = self.session
         self.session = nil
         recorder.stop { [weak self] samples in
+            self?.setup.voice.figure.level = 0
             guard let self, let session else { return }
             self.dropped(samples, session)
         }
@@ -734,6 +760,7 @@ final class Controller {
         self.session = nil
         recorder.stop { [weak self] samples in
             guard let self else { return }
+            self.setup.voice.figure.level = 0
             guard let session else { self.overlay.hide(); self.caretLine.dismiss(); return }
             self.finished(samples, session)
         }
@@ -765,11 +792,11 @@ final class Controller {
 
     /// Once "✓ 23 words" has had its moment, asks the names of the voices the dictation had and Undertone does not know. Not over
     /// a dictation or a note that began meanwhile: the menu has them until the next one.
-    private func askNames() {
+    private func askNames(after seconds: Double = 1.5) {
         let unknown = VoiceNames.shared.unknown
         guard !unknown.isEmpty else { return }
         Task {
-            try? await Task.sleep(for: .seconds(1.5))
+            try? await Task.sleep(for: .seconds(seconds))
             guard session == nil, writing == 0, !notetaker.isRunning else { return }
             overlay.askNames(unknown.map { .init(id: $0.number, words: $0.words, name: $0.guess ?? "", guess: $0.guess ?? "") }) { names in
                 for heard in unknown { if let name = names[heard.number] { VoiceNames.shared.teach(heard, name) } }
@@ -799,7 +826,7 @@ final class Controller {
                 }
                 // The voices are told apart while the words are read. With two or more, each turn is a line with its voice, and
                 // Smart Cleanup, made for one person's sentences, leaves it as it is.
-                async let spans = Voices.enabled ? Voices.shared.spans(voiced) : []
+                async let spans = Voices.inDictation ? Voices.shared.spans(voiced) : []
                 let (transcript, took, timed) = try await engine.transcribe(voiced)
                 let voices = await spans
                 let split = Turns.split(timed, voices)

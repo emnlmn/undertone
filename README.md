@@ -60,7 +60,8 @@ Off by default. Turn it on in **Settings**, for dictation, meeting notes or both
 
 ## Meeting notes, no bot in the call
 
-Press **⌥M** to transcribe a call. Both sides of the conversation, labeled *You* and *Them*. Works with any call app, and
+Press **⌥M** to transcribe a call. Both sides of the conversation, labeled *You* and *Them*, or
+with the name of each person in the call. Works with any call app, and
 nobody else in the call sees a note-taker.
 
 Each note is saved as a Markdown file, ready for Obsidian, Notion or your own AI tools.
@@ -68,6 +69,12 @@ Each note is saved as a Markdown file, ready for Obsidian, Notion or your own AI
 **Slides in your notes.** Turn on **Settings › Dictation and Notes › Capture Shared Screens** and what others share in the call (slides,
 documents, code) is saved in the note, at the moment it was shown. Only shared screens, never the participants' faces, and
 the text on them is searchable. Off by default.
+
+### Who said what
+
+Turn on **Settings › Voices › In Notes** and *Them* is divided into the people in the call, up to 8, a few seconds after they
+speak. Click a voice in the note to say who it is: Undertone knows it in the next calls, from its voiceprint, never from kept
+sound. On two recorded meetings of four people, 99% of the words went to the right person. Off by default.
 
 ### Automatic call detection
 
@@ -85,7 +92,7 @@ Don't want it? Turn it off in **Settings › Dictation and Notes › Offer Notes
 ## Your data
 
 Everything stays on your Mac as plain files you can read, move or delete. The only download is the speech model, once
-(about 470 MB), and the voices model (about 190 MB) if you turn on **Settings › Voices › Tell Voices Apart**.
+(about 470 MB), and the voices model (about 190 MB) if you turn on **Settings › Voices**, for dictation or for notes.
 
 | Data | Location |
 |---|---|
@@ -117,8 +124,8 @@ Undertone into Applications. It needs a Mac with Apple silicon (M1 or later) and
   <img src=".github/assets/welcome.gif" width="540" alt="Undertone's welcome: Hold fn and speak, the two permissions, a first dictation, Smart Cleanup turning a correction and a list into clean text, two more shortcuts, while the speech model downloads">
 </p>
 
-A short welcome asks for two permissions and lets you try a first dictation while the model downloads. Then Undertone lives in
-the menu bar.
+A short welcome draws your voiceprint as you speak, asks your name and lets you try a first dictation while the model
+downloads. The voiceprint is saved on this Mac only, and only if you give it a name. Then Undertone lives in the menu bar.
 
 ### Shortcuts
 
@@ -176,11 +183,12 @@ The binary takes a few flags for checking things without the full app:
 | Flag | What it does |
 |---|---|
 | `--transcribe <audio file>` | Loads the model, prints the text of the file, exits |
+| `--note <audio file>` | Prints the note of that recording, as if the others had said it in a call, with their voices told apart; writes no file |
 | `--voices <audio file> [earlier file]` | Prints the file as a dictation with Tell Voices Apart writes it, and the time it takes; names the voices of the earlier file for that run |
 | `--microphones` | Lists the microphones in your order and the one a dictation would use |
 | `--preview <state>` | Holds the island in one state: `hold`, `handsfree`, `writing`, `done`, `note`, `offer`… |
-| `--onboarding <step> [model state]` | Opens the welcome at one step: `welcome`, `permissions`, `try`, `polish`, `done` |
-| `--onboarding tour` | Plays the whole welcome on its own in 18 s, with pretend permissions: the README's recording |
+| `--onboarding <step> [model state]` | Opens the welcome at one step: `voice`, `name`, `everywhere`, `done`; `--fresh` or `--locked` as if permissions were missing, `--voice <audio file>` as if it were being said |
+| `--onboarding tour` | Plays the whole welcome on its own in 20 s, with pretend permissions: the README's recording |
 | `--shared-screen <bundle id> [seconds]` | Captures that app's window as a note would, into `./shared-screen`, and prints what was kept |
 | `--polish-eval` | Runs Smart Cleanup's evaluation set through the on-device model; prints each result and the timings |
 
