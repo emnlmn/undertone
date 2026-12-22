@@ -58,7 +58,7 @@ struct VoiceprintView: View {
     }
 
     /// A smooth closed line through the points (Catmull-Rom, as Bézier curves).
-    fileprivate static func closed(_ points: [CGPoint]) -> Path {
+    static func closed(_ points: [CGPoint]) -> Path {
         let n = points.count
         return Path { path in
             guard n > 2 else { return }

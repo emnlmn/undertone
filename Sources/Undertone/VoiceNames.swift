@@ -80,6 +80,9 @@ final class VoiceNames {
     /// The voices of a note that has ended, to be named as those of a dictation are.
     func heard(_ voices: [Heard]) { last = voices }
 
+    /// The owner, in the welcome: their voice with their name.
+    func introduce(_ print: [Float], as name: String) { change { $0.add(print, as: name) } }
+
     func rename(_ person: String, to name: String) {
         change { $0.rename(person, to: name) }
         for index in last.indices where last[index].name == person { last[index].name = name }

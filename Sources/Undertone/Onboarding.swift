@@ -2,8 +2,9 @@ import AppKit
 import AVFoundation
 import ServiceManagement
 import SwiftUI
+import UndertoneCore
 
-/// What the welcome shows of the app: the speech model on its way, the two permissions, the last dictation.
+/// What the welcome shows of the app: the speech model on its way, the two permissions, the owner's voice, the last dictation.
 @Observable @MainActor
 final class Setup {
     enum Model: Equatable {
@@ -24,6 +25,8 @@ final class Setup {
     private(set) var accessibility = Permissions.accessibility
     /// The last dictation written, so the welcome's try-out knows it worked and how fast.
     var written: Written?
+    /// The owner's voice, drawn on the first step and there until the last.
+    let voice = FirstVoice()
     /// Starts the model's download again after a failure.
     var retry: () -> Void = {}
     /// For screenshots: a state that the real download does not overwrite.
@@ -58,15 +61,18 @@ final class Setup {
         if accessibility != self.accessibility { self.accessibility = accessibility }
     }
 
-    var permitted: Bool { microphone == .authorized && accessibility }
 }
 
-/// The welcome: a small window of the island's paper, one thing at a time. The model downloads from the first second, behind
-/// every step; only the try-out waits for it. Closing the window is "later": it opens again at the next launch until Done.
+/// The welcome: a window of the island's paper and four moments, held together by one figure, the owner's voiceprint. It opens on a
+/// question, answered by holding fn and speaking: the gesture is learnt and the figure drawn before anything is explained. The name
+/// makes it theirs. Accessibility, the permission that costs most, is asked only then, for something already seen to work.
+///
+/// Inside its own window Undertone hears fn without any permission. The speech model downloads from the first second, behind every
+/// step; no step waits for it. Closing the window is "later": it opens again at the next launch until Done.
 @MainActor
 final class Onboarding: NSObject, NSWindowDelegate {
     enum Step: String, CaseIterable {
-        case welcome, permissions, tryIt = "try", polish, done
+        case voice, name, everywhere, done
     }
 
     private static let doneKey = "onboardingDone"
@@ -76,13 +82,18 @@ final class Onboarding: NSObject, NSWindowDelegate {
     private let flow = Flow()
     private var window: NSWindow?
     private var timer: Timer?
+    private var monitor: Any?
+    /// fn went down here: its release belongs here too, whatever is in front by then.
+    private var holding = false
 
     init(setup: Setup) {
         self.setup = setup
     }
 
-    func show(at step: Step = .welcome) {
+    func show(at step: Step = .voice) {
         flow.step = step
+        if step == .voice { setup.voice.reset() }
+        setup.voice.prepare()
         let window = self.window ?? make()
         self.window = window
         setup.refresh()
@@ -100,7 +111,8 @@ final class Onboarding: NSObject, NSWindowDelegate {
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.title = String(localized: "Welcome to Undertone")
-        window.isMovableByWindowBackground = true
+        // The figure can be held with the mouse: only the top of the window moves it.
+        window.isMovableByWindowBackground = false
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .darkAqua)
         window.backgroundColor = NSColor(white: 0.02, alpha: 1)
@@ -120,39 +132,67 @@ final class Onboarding: NSObject, NSWindowDelegate {
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.setup.refresh() }
         }
+        guard monitor == nil else { return }
+        // Until Accessibility is granted fn comes this way, in this window only; afterwards the hotkey takes it first (`takes`).
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+            let (key, down, at) = (event.keyCode, event.modifierFlags.contains(.function), event.timestamp)
+            if key == 63 { MainActor.assumeIsolated { _ = self?.takes(down ? .fnDown(at) : .fnUp(at)) } }
+            return event
+        }
     }
 
-    /// `--onboarding tour`: the whole welcome on its own, about 18 s, for the README's recording. Nothing is asked of macOS.
+    /// fn on the first step draws the voice; anywhere else it is a dictation, as always.
+    func takes(_ event: HoldGesture.Event) -> Bool {
+        switch event {
+        case .fnDown:
+            guard flow.step == .voice, window?.isKeyWindow == true else { return false }
+            holding = true
+            flow.hold(setup)
+            return true
+        case .fnUp:
+            guard holding else { return false }
+            holding = false
+            setup.voice.release()
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// `--onboarding tour`: the whole welcome on its own, about 20 s, for the README's recording. Nothing is asked of macOS.
     func tour() {
         setup.freeze(.downloading(0.04))
-        setup.pretend(microphone: .notDetermined, accessibility: false)
+        setup.pretend(microphone: .authorized, accessibility: false)
         setup.demoText = nil
         setup.written = nil
-        show(at: .welcome)
+        flow.name = "Anna"
+        show(at: .voice)
         window?.standardWindowButton(.closeButton)?.isHidden = true
+        let said = String(localized: "Let’s move the review to Thursday afternoon and send the notes to the team.")
         Task { [weak self] in
             let start = Date()
             while let self {
                 let t = Date().timeIntervalSince(start)
                 // A step every half second, so each count can be read.
                 let q = (t * 2).rounded(.down) / 2
-                if t < 5.2 { self.setup.freeze(.downloading(min(1, 0.04 + q / 5.2 * 0.96))) }
-                else if t < 6.6 { if self.setup.model != .preparing { self.setup.freeze(.preparing) } }
-                else { self.setup.freeze(.ready); return }
+                if t < 9 { self.setup.freeze(.downloading(min(1, 0.04 + q / 9 * 0.96))) }
+                else if t < 11 { if self.setup.model != .preparing { self.setup.freeze(.preparing) } }
+                else if self.setup.model != .ready { self.setup.freeze(.ready) }
+                if t > 2, t < 6.5 { self.setup.voice.pretend(part: min(0.99, (t - 2) / 4.5)) }
+                else if t >= 6.5, self.setup.voice.print == nil { self.setup.voice.pretend(part: 1, saying: said) }
+                if t > 11 { return }
                 try? await Task.sleep(for: .milliseconds(33))
             }
         }
         let steps: [(Double, () -> Void)] = [
-            (2.6, { [weak self] in self?.step(.permissions) }),
-            (3.7, { [weak self] in self?.setup.pretend(microphone: .authorized, accessibility: false) }),
-            (4.5, { [weak self] in self?.setup.pretend(microphone: .authorized, accessibility: true) }),
-            // The view goes on to the try-out by itself 0.8 s after both are granted.
-            (8.2, { [weak self] in
-                self?.setup.demoText = String(localized: "Let’s move the review to Thursday afternoon and send the notes to the team.")
+            (8.0, { [weak self] in self?.step(.name) }),
+            (10.6, { [weak self] in self?.step(.everywhere) }),
+            (12.4, { [weak self] in self?.setup.pretend(microphone: .authorized, accessibility: true) }),
+            (15.2, { [weak self] in
+                self?.setup.demoText = said
                 self?.setup.written = .init(words: 14, seconds: 0.16)
             }),
-            (10.6, { [weak self] in self?.step(.polish) }),
-            (16.0, { [weak self] in self?.step(.done) }),
+            (17.4, { [weak self] in self?.step(.done) }),
         ]
         for (at, run) in steps {
             DispatchQueue.main.asyncAfter(deadline: .now() + at, execute: run)
@@ -171,6 +211,14 @@ final class Onboarding: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         timer?.invalidate()
         timer = nil
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        setup.voice.close()
+    }
+
+    /// Another window in front while fn is held: its release would go there.
+    func windowDidResignKey(_ notification: Notification) {
+        setup.voice.release()
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
@@ -180,53 +228,91 @@ final class Onboarding: NSObject, NSWindowDelegate {
 
 @Observable @MainActor
 private final class Flow {
-    var step: Onboarding.Step = .welcome
+    var step: Onboarding.Step = .voice
+    var name = ""
+
+    /// Begins to draw the voice; the first time macOS asks for the microphone, and fn has to be held again.
+    func hold(_ setup: Setup) {
+        if setup.microphone == .notDetermined { allow(setup) } else { setup.voice.press() }
+    }
+
+    func allow(_ setup: Setup) {
+        Task {
+            _ = await Permissions.requestMicrophone()
+            NSApp.activate()
+            withAnimation(Style.shape) { setup.refresh() }
+        }
+    }
 }
 
 // MARK: The views
 
 private struct OnboardingView: View {
-    static let size = CGSize(width: 540, height: 460)
+    static let size = CGSize(width: 660, height: 600)
 
     let setup: Setup
     let flow: Flow
     let finish: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var launchAtLogin = true
+    @State private var launchAtLogin = !Onboarding.isDone || SMAppService.mainApp.status == .enabled
+    @State private var cleansNotes = Smart.inNotes
+
+    private var voice: FirstVoice { setup.voice }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ZStack(alignment: .topLeading) {
+        @Bindable var flow = flow
+        VStack(spacing: 0) {
+            FigureView(figure: voice.figure)
+                .frame(width: figureSize, height: figureSize)
+                // For a keyboard with no fn key: the figure itself can be held.
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { _ in if flow.step == .voice, voice.phase == .waiting { flow.hold(setup) } }
+                    .onEnded { _ in voice.release() }, including: flow.step == .voice ? .all : .none)
+                .accessibilityElement()
+                .accessibilityLabel("Your voiceprint")
+            ZStack(alignment: .top) {
                 page
                     .id(flow.step)
                     .transition(.focus(reduceMotion))
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(.top, flow.step == .voice ? 24 : 18)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             footer
         }
+        .multilineTextAlignment(.center)
         .padding(.horizontal, 44)
-        .padding(.top, 64)
-        .padding(.bottom, 32)
+        .padding(.top, 44)
+        .padding(.bottom, 28)
         .frame(width: Self.size.width, height: Self.size.height)
         .background(Style.paper)
         .foregroundStyle(.white)
         .tint(Style.light)
-        .onChange(of: setup.permitted) { _, permitted in
-            // Both granted: on to the try-out on its own, after the tick has been seen.
-            guard permitted, flow.step == .permissions else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                if flow.step == .permissions { go(.tryIt) }
+        .onChange(of: voice.settled) { _, settled in
+            guard settled else { return }
+            // The whole figure is looked at for a moment before its name is asked.
+            DispatchQueue.main.asyncAfter(deadline: .now() + (voice.failed ? 0 : 1.6)) {
+                if flow.step == .voice { go(voice.failed ? .everywhere : .name) }
             }
         }
     }
 
-    @ViewBuilder private var page: some View {
+    /// Large while it is drawn, then it makes room for what is asked.
+    private var figureSize: CGFloat {
         switch flow.step {
-        case .welcome: WelcomePage(model: setup.model)
-        case .permissions: PermissionsPage(setup: setup)
-        case .tryIt: TryPage(setup: setup)
-        case .polish: PolishPage()
-        case .done: DonePage(launchAtLogin: $launchAtLogin)
+        case .voice: 296
+        case .name: 216
+        case .everywhere: 132
+        case .done: 132
+        }
+    }
+
+    @ViewBuilder private var page: some View {
+        @Bindable var flow = flow
+        switch flow.step {
+        case .voice: VoicePage(setup: setup)
+        case .name: NamePage(voice: voice, name: $flow.name)
+        case .everywhere: EverywherePage(setup: setup, name: flow.name)
+        case .done: DonePage(name: flow.name, words: voice.words, launchAtLogin: $launchAtLogin, cleansNotes: $cleansNotes)
         }
     }
 
@@ -234,13 +320,13 @@ private struct OnboardingView: View {
         HStack(alignment: .center, spacing: 16) {
             status
             Spacer(minLength: 12)
-            actions
+            actions.fixedSize()
         }
         .frame(height: 32)
     }
 
     @ViewBuilder private var status: some View {
-        if flow.step == .tryIt, let written = setup.written {
+        if flow.step == .everywhere, let written = setup.written {
             Text("Read in \(written.seconds, format: .number.precision(.fractionLength(2))) s, on this Mac")
                 .font(.system(size: 12))
                 .foregroundStyle(Style.dim)
@@ -259,112 +345,245 @@ private struct OnboardingView: View {
 
     @ViewBuilder private var actions: some View {
         switch flow.step {
-        case .welcome:
-            PrimaryButton(title: "Get Started") { go(.permissions) }
-        case .permissions:
+        case .voice:
             HStack(spacing: 8) {
-                if !setup.permitted {
-                    QuietButton(title: "Not Now") { go(.done) }
+                if voice.phase == .waiting, setup.microphone != .notDetermined {
+                    QuietButton(title: "Skip") { go(.everywhere) }
                 }
-                PrimaryButton(title: "Continue", enabled: setup.permitted) { go(.tryIt) }
+                if setup.microphone == .notDetermined {
+                    PrimaryButton(title: "Show Me") { flow.allow(setup) }
+                } else if setup.microphone != .authorized {
+                    PrimaryButton(title: "Open Settings") { Permissions.openMicrophoneSettings() }
+                }
             }
-        case .tryIt:
-            if setup.written == nil {
-                QuietButton(title: "Skip") { go(afterTry) }
-            } else {
-                PrimaryButton(title: "Continue") { go(afterTry) }
-            }
-        case .polish:
+        case .name:
             HStack(spacing: 8) {
-                QuietButton(title: "Not Now") { choosePolish(false) }
-                PrimaryButton(title: "Turn On") { choosePolish(true) }
+                QuietButton(title: "Not Now") { flow.name = ""; go(.everywhere) }
+                PrimaryButton(title: "That’s Me", enabled: !flow.name.trimmingCharacters(in: .whitespaces).isEmpty) {
+                    flow.name = flow.name.trimmingCharacters(in: .whitespaces)
+                    if let print = voice.print, !voice.pretended { VoiceNames.shared.introduce(print, as: flow.name) }
+                    go(.everywhere)
+                }
+            }
+        case .everywhere:
+            HStack(spacing: 8) {
+                if setup.written != nil {
+                    PrimaryButton(title: "Continue") { go(.done) }
+                } else if setup.accessibility {
+                    QuietButton(title: "Skip") { go(.done) }
+                } else {
+                    QuietButton(title: "Not Now") { go(.done) }
+                    PrimaryButton(title: "Open Settings") {
+                        // The prompt puts Undertone in the list, unticked; the button then opens the list.
+                        Permissions.promptAccessibility()
+                        Permissions.openAccessibilitySettings()
+                    }
+                }
             }
         case .done:
-            PrimaryButton(title: "Done") {
-                if launchAtLogin { try? SMAppService.mainApp.register() }
+            PrimaryButton(title: "Start Using Undertone") {
+                if !voice.pretended {
+                    if launchAtLogin { try? SMAppService.mainApp.register() }
+                    else if SMAppService.mainApp.status == .enabled { try? SMAppService.mainApp.unregister() }
+                    if Smart.isAvailable { Smart.inNotes = cleansNotes; Smart.warmUp() }
+                }
                 finish()
             }
         }
     }
 
-    /// The clean-up page only where Apple Intelligence can run it.
-    private var afterTry: Onboarding.Step { Smart.isAvailable ? .polish : .done }
-
-    private func choosePolish(_ on: Bool) {
-        // Dictation stays as it is said until the owner turns it on in Settings; the notes are what this page offers.
-        Smart.inNotes = on
-        Smart.warmUp()
-        go(.done)
-    }
-
     private func go(_ step: Onboarding.Step) {
         // The try-out waits for a dictation made in it, not one from before.
-        if step == .tryIt { setup.written = nil }
-        withAnimation(reduceMotion ? Style.fade : Style.shape) { flow.step = step }
+        if step == .everywhere { setup.written = nil }
+        if step == .name, flow.name.isEmpty {
+            // A voice already known is greeted by its name; otherwise the Mac's own user is a good guess.
+            let known = voice.print.flatMap { VoiceNames.shared.book.names(for: [0: $0])[0] }
+            flow.name = known ?? NSFullUserName().split(separator: " ").first.map(String.init) ?? ""
+        }
+        withAnimation(reduceMotion ? Style.fade : .spring(response: 0.5, dampingFraction: 0.88)) { flow.step = step }
     }
 }
 
 // MARK: The pages
 
-private struct WelcomePage: View {
-    let model: Setup.Model
+/// A question first; the answer is the owner's own voice, drawn as they speak.
+private struct VoicePage: View {
+    let setup: Setup
+
+    private var voice: FirstVoice { setup.voice }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            MarkView(fill: model.fill, preparing: model == .preparing, size: 64)
-                .padding(.bottom, 40)
-            Title("Hold fn and speak.")
-            Lead("The words appear wherever you’re typing.\nYour voice never leaves this Mac.")
+        VStack(spacing: 0) {
+            Title(title)
+                .id(title.hashValue)
+                .transition(.opacity)
+            lead
+            if setup.microphone == .authorized, voice.phase == .waiting, voice.spoken == 0 {
+                Text("No fn key? Press and hold the figure.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Style.dim)
+                    .padding(.top, 14)
+            }
+        }
+        .animation(Style.fade, value: title)
+    }
+
+    private var title: String {
+        switch setup.microphone {
+        case .notDetermined: return String(localized: "What does your voice look like?")
+        case .authorized: break
+        default: return String(localized: "Undertone can’t hear you yet.")
+        }
+        switch voice.phase {
+        case .drawn: return voice.settled ? String(localized: "There you are.") : String(localized: "One moment…")
+        case .listening where voice.part >= 1: return String(localized: "Got it. Let go when you’re done.")
+        case .listening where voice.part >= 0.55: return String(localized: "Almost there…")
+        case .listening: return String(localized: "Keep talking…")
+        case .waiting where voice.spoken > 0: return String(localized: "A little more.")
+        case .waiting: return String(localized: "Hold fn and talk.")
+        }
+    }
+
+    @ViewBuilder private var lead: some View {
+        if setup.microphone == .notDetermined {
+            Lead("It has a figure of its own. A few seconds of talking draw it,\nand the sound never leaves this Mac.")
+        } else if setup.microphone != .authorized {
+            Lead("Allow the microphone in System Settings, then come back here.")
+        } else if let problem = voice.problem {
+            Text(problem).font(.system(size: 15)).foregroundStyle(Style.dim).padding(.top, 10)
+        } else if voice.missed {
+            Lead("Nothing heard. Hold fn until you’ve finished talking.")
+        } else if voice.phase == .waiting, voice.spoken > 0 {
+            Lead("Your figure is waiting. Hold fn again and go on.")
+        } else {
+            Lead("What was the best part of your week?")
         }
     }
 }
 
-private struct PermissionsPage: View {
-    let setup: Setup
+/// The figure is given a name, beside what it said.
+private struct NamePage: View {
+    let voice: FirstVoice
+    @Binding var name: String
+    @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Title("Two permissions")
-            Lead("Undertone asks once. Nothing you say leaves this Mac.")
-                .padding(.bottom, 32)
-            VStack(alignment: .leading, spacing: 22) {
-                PermissionRow(
-                    symbol: "mic.fill", title: "Microphone", line: "To hear you.",
-                    granted: setup.microphone == .authorized,
-                    action: setup.microphone == .notDetermined ? "Allow" : "Open Settings"
-                ) {
-                    if setup.microphone == .notDetermined {
-                        Task {
-                            _ = await Permissions.requestMicrophone()
-                            setup.refresh()
-                        }
-                    } else {
-                        Permissions.openMicrophoneSettings()
-                    }
+        VStack(spacing: 0) {
+            Title(String(localized: "This is your voice. What’s your name?"))
+            Words(words: voice.words)
+                .padding(.top, 10)
+            TextField("Name", text: $name, prompt: Text("Name").foregroundStyle(Style.dim))
+                .textFieldStyle(.plain)
+                .font(.system(size: 20, weight: .medium))
+                .focused($focused)
+                // The selection is this colour: dark enough for the white name on it.
+                .tint(Color(red: 0.45, green: 0.43, blue: 0.38))
+                .padding(.horizontal, 16)
+                .frame(width: 280, height: 46)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.09)))
+                .padding(.top, 22)
+            Text("Only the voiceprint is saved, on this Mac. The recording isn’t.")
+                .font(.system(size: 12))
+                .foregroundStyle(Style.dim)
+                .padding(.top, 14)
+        }
+        .onAppear { focused = true }
+    }
+}
+
+/// What the owner said; until the speech model has read it, a promise of it.
+private struct Words: View {
+    let words: String?
+
+    var body: some View {
+        Group {
+            if let words {
+                Text("“\(words)”").foregroundStyle(.white.opacity(0.9))
+            } else {
+                Text("What you said appears as soon as the speech model is here.").foregroundStyle(Style.dim)
+            }
+        }
+        .font(.system(size: 15))
+        .lineSpacing(3)
+        .lineLimit(2)
+        .frame(height: 44, alignment: .top)
+        .frame(maxWidth: 440)
+    }
+}
+
+/// The one permission left, then the same gesture where it counts: in a text field.
+private struct EverywherePage: View {
+    let setup: Setup
+    let name: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var trying = false
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            if trying {
+                TryPart(setup: setup).transition(.focus(reduceMotion))
+            } else {
+                VStack(spacing: 0) {
+                    Title(name.isEmpty ? String(localized: "Now in every app.") : String(localized: "Now in every app, \(name)."))
+                    Lead("macOS asks you for one switch: Undertone, under Accessibility.\nIt lets fn work everywhere and puts the words where you’re typing.")
+                    SwitchRow(on: setup.accessibility)
+                        .padding(.top, 28)
                 }
-                PermissionRow(
-                    symbol: "keyboard", title: "Accessibility", line: "To hear fn in every app, and to type where you are.",
-                    granted: setup.accessibility, action: "Open Settings"
-                ) {
-                    // The prompt puts Undertone in the list, unticked; the button then opens the list.
-                    Permissions.promptAccessibility()
-                    Permissions.openAccessibilitySettings()
-                }
+                .transition(.focus(reduceMotion))
+            }
+        }
+        .onAppear { trying = setup.accessibility }
+        .onChange(of: setup.accessibility) { _, granted in
+            guard granted else { return }
+            NSApp.activate()
+            // After the switch has been seen to turn.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+                withAnimation(reduceMotion ? Style.fade : Style.shape) { trying = true }
             }
         }
     }
 }
 
-private struct TryPage: View {
+/// The row to look for in System Settings, as it is there; its switch turns when the real one does.
+private struct SwitchRow: View {
+    let on: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 30, height: 30)
+            Text(verbatim: "Undertone").font(.system(size: 14, weight: .medium))
+            Spacer()
+            Capsule()
+                .fill(on ? Style.on : .white.opacity(0.18))
+                .frame(width: 38, height: 22)
+                .overlay(alignment: on ? .trailing : .leading) {
+                    Circle().fill(.white).padding(2)
+                }
+                .animation(Style.slide, value: on)
+        }
+        .padding(.horizontal, 14)
+        .frame(width: 340, height: 52)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.07)))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(on ? "Allowed" : "Not allowed yet")
+    }
+}
+
+private struct TryPart: View {
     let setup: Setup
     @State private var text = ""
     @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Title("Try it.")
-            lead
-                .padding(.bottom, 24)
+        VStack(spacing: 0) {
+            Title(String(localized: setup.written == nil ? "Hold fn. Say anything." : "That’s all there is to it."))
+            if setup.model == .ready {
+                Lead("Your words land where the cursor is, here and in every app.")
+            } else {
+                Lead("The speech model is still on its way. Hold fn as soon as it’s here.")
+            }
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $text)
                     .font(.system(size: 15))
@@ -374,123 +593,73 @@ private struct TryPage: View {
                     .padding(.horizontal, 11)
                     .padding(.vertical, 12)
                 if text.isEmpty {
-                    Text(placeholder)
+                    Text(setup.model == .ready ? "Your words land here." : "Almost ready…")
                         .font(.system(size: 15))
-                        .foregroundStyle(.white.opacity(0.42))
+                        .foregroundStyle(Style.dim)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)
                         .allowsHitTesting(false)
                 }
             }
-            .frame(height: 128)
+            .multilineTextAlignment(.leading)
+            .frame(height: 112)
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.07)))
+            .padding(.top, 22)
         }
         .onAppear { focused = true }
         .onChange(of: setup.demoText) { _, demo in
             if let demo { text = demo }
         }
     }
-
-    @ViewBuilder private var lead: some View {
-        if setup.model == .ready {
-            Text("Hold **fn**, say a sentence, let go.")
-                .font(.system(size: 15))
-                .foregroundStyle(Style.dim)
-                .padding(.top, 10)
-        } else {
-            Lead("The speech model is still on its way. Hold fn as soon as it’s here.")
-        }
-    }
-
-    private var placeholder: LocalizedStringKey {
-        setup.model == .ready ? "Your words land here." : "Almost ready…"
-    }
-}
-
-private struct PolishPage: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var cleaned = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Title("Say it messy.")
-            Lead("In your notes, Apple Intelligence keeps the meaning and drops the stumbles.\nOn this Mac, like everything else.")
-                .padding(.bottom, 28)
-            VStack(alignment: .leading, spacing: 12) {
-                Sample(spoken: [(String(localized: "Let’s meet at "), false), (String(localized: "five, sorry, at "), true), (String(localized: "six."), false)],
-                       written: String(localized: "Let’s meet at six."), cleaned: cleaned)
-                Sample(spoken: [(String(localized: "For Monday we need the report, the slides and the budget."), false)],
-                       written: String(localized: "For Monday we need:\n• The report\n• The slides\n• The budget"), cleaned: cleaned)
-            }
-            Label(Smart.slowerNote, systemImage: "clock")
-                .font(.system(size: 11.5))
-                .foregroundStyle(Style.dim)
-                .padding(.top, 14)
-                .padding(.leading, 2)
-        }
-        // The tallest page: it starts higher, so the samples have room and the title is not sunk below the bar.
-        .padding(.top, -28)
-        .accessibilityElement(children: .contain)
-        .task {
-            // Said, then written: the change plays once the page has settled, then again every few seconds.
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(cleaned ? 3.2 : 1.4))
-                withAnimation(reduceMotion ? Style.fade : .spring(duration: 0.55, bounce: 0.12)) { cleaned.toggle() }
-            }
-        }
-    }
-
-    private struct Sample: View {
-        let spoken: [(String, Bool)]
-        let written: String
-        let cleaned: Bool
-
-        var body: some View {
-            HStack(alignment: .top, spacing: 14) {
-                Image(systemName: cleaned ? "text.alignleft" : "waveform")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(cleaned ? Style.light : Style.dim)
-                    .frame(width: 18, height: 20)
-                    .contentTransition(.symbolEffect(.replace))
-                ZStack(alignment: .topLeading) {
-                    spokenText.opacity(cleaned ? 0 : 1).blur(radius: cleaned ? 4 : 0)
-                    Text(written).opacity(cleaned ? 1 : 0).blur(radius: cleaned ? 0 : 4)
-                }
-                .font(.system(size: 14))
-                .lineSpacing(3)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 13)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(cleaned ? 0.09 : 0.05)))
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(cleaned ? written : spoken.map(\.0).joined())
-        }
-
-        private var spokenText: Text {
-            spoken.reduce(Text("")) { line, part in
-                line + Text(part.0).foregroundStyle(part.1 ? Style.dim : .white).strikethrough(part.1, color: Style.dim)
-            }
-        }
-    }
 }
 
 private struct DonePage: View {
+    let name: String
+    let words: String?
     @Binding var launchAtLogin: Bool
+    @Binding var cleansNotes: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Title("Two more things")
-                .padding(.bottom, 32)
-            VStack(alignment: .leading, spacing: 22) {
+        VStack(spacing: 0) {
+            Title(name.isEmpty ? String(localized: "It’s all yours.") : String(localized: "It’s all yours, \(name)."))
+            if let words {
+                Text("“\(words)”")
+                    .font(.system(size: 15))
+                    .lineSpacing(3)
+                    .lineLimit(2)
+                    .foregroundStyle(Style.dim)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 440)
+                    .padding(.top, 10)
+            }
+            VStack(alignment: .leading, spacing: 18) {
                 ShortcutRow(keys: ["fn", "fn"], title: "Speak without holding", line: "Tap fn twice, then once more when you’re done.")
                 ShortcutRow(keys: ["⌥", "M"], title: "Notes for your meetings", line: "Undertone offers them when a call begins.")
             }
-            Toggle("Open Undertone at login", isOn: $launchAtLogin)
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .font(.system(size: 13))
-                .padding(.top, 36)
+            .frame(width: 460, alignment: .leading)
+            .padding(.top, 28)
+            VStack(spacing: 12) {
+                if Smart.isAvailable { Choice(title: "Clean up my notes with Apple Intelligence", on: $cleansNotes) }
+                Choice(title: "Open Undertone at login", on: $launchAtLogin)
+            }
+            .frame(width: 460)
+            .padding(.top, 26)
+        }
+        .multilineTextAlignment(.leading)
+    }
+
+    private struct Choice: View {
+        let title: LocalizedStringKey
+        @Binding var on: Bool
+
+        var body: some View {
+            Toggle(isOn: $on) {
+                Text(title).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .tint(Style.on)
+            .font(.system(size: 13))
         }
     }
 }
@@ -498,12 +667,12 @@ private struct DonePage: View {
 // MARK: The parts
 
 private struct Title: View {
-    let text: LocalizedStringKey
-    init(_ text: LocalizedStringKey) { self.text = text }
+    let text: String
+    init(_ text: String) { self.text = text }
 
     var body: some View {
         Text(text)
-            .font(.system(size: 30, weight: .semibold))
+            .font(.system(size: 28, weight: .semibold))
             .tracking(-0.6)
             .accessibilityAddTraits(.isHeader)
     }
@@ -523,46 +692,6 @@ private struct Lead: View {
     }
 }
 
-private struct PermissionRow: View {
-    let symbol: String
-    let title: LocalizedStringKey
-    let line: LocalizedStringKey
-    let granted: Bool
-    let action: LocalizedStringKey
-    let run: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        HStack(spacing: 14) {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .medium))
-                .frame(width: 34, height: 34)
-                .background(Circle().fill(.white.opacity(0.08)))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 14, weight: .semibold))
-                Text(line).font(.system(size: 13)).foregroundStyle(Style.dim)
-            }
-            Spacer(minLength: 12)
-            ZStack {
-                if granted {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.black)
-                        .frame(width: 22, height: 22)
-                        .background(Circle().fill(Style.light))
-                        .transition(reduceMotion ? .opacity : .scale(scale: 0.4).combined(with: .opacity))
-                        .accessibilityLabel("Allowed")
-                } else {
-                    QuietButton(title: action, action: run)
-                        .transition(.opacity)
-                }
-            }
-            .animation(Style.slide, value: granted)
-        }
-        .accessibilityElement(children: .contain)
-    }
-}
-
 private struct ShortcutRow: View {
     let keys: [String]
     let title: LocalizedStringKey
@@ -579,7 +708,7 @@ private struct ShortcutRow: View {
                         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(0.1)))
                 }
             }
-            .frame(width: 64, alignment: .leading)
+            .frame(width: 76, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 14, weight: .semibold))
                 Text(line).font(.system(size: 13)).foregroundStyle(Style.dim)

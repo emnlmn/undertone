@@ -123,6 +123,10 @@ inside a window has a shadow.
   numbers: the same voice, the same figure. It draws itself once from the middle; under the pointer a wave leaves the centre
   and crosses the rings, as a voice does. Still otherwise. Three to a row, 128 wide, with only the name under it: no box
   until the name is pointed at, and "…" with the rest at the corner, there with the pointer. It is never decoration for something that is not that voice.
+- **The welcome:** four moments round one figure, the owner's voiceprint, which stays on stage and changes size as the words under
+  it change. It opens on a question, answered by holding fn and speaking; twelve drifting rings settle one by one, from the
+  middle out, into the real voiceprint, and the sound crosses them outward. Letting go early loses nothing. A permission is
+  asked only when what it is for has been seen. Every step can be skipped.
 - **Whose window it is (Settings):** at the foot of the list, the mark, "Undertone" and the version.
 - **Voices model on its way (Settings):** just above it, under every page, in a place kept for it: four rings that never settle, lit from
   the middle out as it downloads, crossed by a wave as it is prepared, still for 2 s once ready, then gone. What a page says

@@ -113,7 +113,11 @@ final class Controller {
         if noteShortcut == nil { log.error("Option-M is taken by another app") }
 
         recorder.onLevel = { [weak self] level in
-            DispatchQueue.main.async { self?.overlay.push(level: level) }
+            DispatchQueue.main.async {
+                self?.overlay.push(level: level)
+                // The figure in the welcome moves with the dictation tried there.
+                self?.setup.voice.figure.level = Double(level)
+            }
         }
         recorder.onLive = { [weak self] in
             DispatchQueue.main.async { self?.overlay.setLive() }
@@ -123,6 +127,11 @@ final class Controller {
         live.onText = { [weak self] settled, open in self?.caretLine.setText(settled: settled, open: open) }
 
         setup.retry = { [weak self] in self?.loadModel() }
+        setup.voice.isReady = { [weak self] in if case .ready = self?.model { true } else { false } }
+        setup.voice.read = { [weak self] samples in
+            guard let engine = self?.engine, let voiced = await engine.voiced(samples) else { return nil }
+            return (try? await engine.transcribe(voiced)).map { Cleanup.clean($0.text) }
+        }
         // The first time, the welcome asks for the two permissions, one at a time and with a reason; afterwards, the launch does.
         if Onboarding.isDone {
             if Permissions.microphone == .notDetermined { askMicrophone() }
@@ -137,7 +146,7 @@ final class Controller {
     func showSettings() { settings.show() }
 
     /// The welcome again, from Settings; or, with `--onboarding`, at one of its steps for a screenshot.
-    func showWelcome(at step: Onboarding.Step = .welcome) {
+    func showWelcome(at step: Onboarding.Step = .voice) {
         welcome.show(at: step)
     }
 
@@ -618,6 +627,8 @@ final class Controller {
     // MARK: The gesture
 
     private func handle(_ event: HoldGesture.Event) {
+        // The welcome draws a voice while fn is held: that is not a dictation.
+        if welcome.takes(event) { return }
         // While a note is taken fn does not dictate (the note would hear it, and Escape in a call must not end the note).
         if notetaker.isRunning {
             if case .fnDown = event { overlay.banner(String(localized: "The Notetaker is listening · ⌥M ends it"), for: 2) }
@@ -714,6 +725,7 @@ final class Controller {
         let session = self.session
         self.session = nil
         recorder.stop { [weak self] samples in
+            self?.setup.voice.figure.level = 0
             guard let self, let session else { return }
             self.dropped(samples, session)
         }
@@ -746,6 +758,7 @@ final class Controller {
         self.session = nil
         recorder.stop { [weak self] samples in
             guard let self else { return }
+            self.setup.voice.figure.level = 0
             guard let session else { self.overlay.hide(); self.caretLine.dismiss(); return }
             self.finished(samples, session)
         }

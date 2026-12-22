@@ -123,8 +123,8 @@ Undertone into Applications. It needs a Mac with Apple silicon (M1 or later) and
   <img src=".github/assets/welcome.gif" width="540" alt="Undertone's welcome: Hold fn and speak, the two permissions, a first dictation, Smart Cleanup turning a correction and a list into clean text, two more shortcuts, while the speech model downloads">
 </p>
 
-A short welcome asks for two permissions and lets you try a first dictation while the model downloads. Then Undertone lives in
-the menu bar.
+A short welcome draws your voiceprint as you speak, asks your name and lets you try a first dictation while the model
+downloads. The voiceprint is saved on this Mac only, and only if you give it a name. Then Undertone lives in the menu bar.
 
 ### Shortcuts
 
@@ -186,8 +186,8 @@ The binary takes a few flags for checking things without the full app:
 | `--voices <audio file> [earlier file]` | Prints the file as a dictation with Tell Voices Apart writes it, and the time it takes; names the voices of the earlier file for that run |
 | `--microphones` | Lists the inputs and the one a dictation would use |
 | `--preview <state>` | Holds the island in one state: `hold`, `handsfree`, `writing`, `done`, `note`, `offer`… |
-| `--onboarding <step> [model state]` | Opens the welcome at one step: `welcome`, `permissions`, `try`, `polish`, `done` |
-| `--onboarding tour` | Plays the whole welcome on its own in 18 s, with pretend permissions: the README's recording |
+| `--onboarding <step> [model state]` | Opens the welcome at one step: `voice`, `name`, `everywhere`, `done`; `--fresh` or `--locked` as if permissions were missing, `--voice <audio file>` as if it were being said |
+| `--onboarding tour` | Plays the whole welcome on its own in 20 s, with pretend permissions: the README's recording |
 | `--shared-screen <bundle id> [seconds]` | Captures that app's window as a note would, into `./shared-screen`, and prints what was kept |
 | `--polish-eval` | Runs Smart Cleanup's evaluation set through the on-device model; prints each result and the timings |
 
