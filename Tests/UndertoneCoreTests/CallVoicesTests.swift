@@ -100,6 +100,49 @@ import Testing
         #expect(t.turns.map(\.speaker) == [.named("Anna"), .them])
     }
 
+    @Test func theRoomIsToldApartFromItsSecondVoice() {
+        var t = MeetingTranscript()
+        t.final(.me, segment: 1, start: 0, text: "Shall we?", waits: true)
+        t.place(.me, segment: 1, [.init(voice: 10_000, start: 0, text: "Shall we?")])
+        t.names[10_000] = "Anna"
+        // Alone at the microphone it is the owner, whatever the book says, and there is nothing to name.
+        #expect(t.turns.map(\.speaker) == [.me])
+        #expect(t.turns.map(\.voice) == [nil])
+        #expect(t.voices.isEmpty && !t.hasVoices)
+        t.final(.me, segment: 2, start: 2, text: "Yes. Good.", waits: true)
+        t.place(.me, segment: 2, [.init(voice: 10_001, start: 2, text: "Yes."), .init(voice: 10_000, start: 3, text: "Good.")])
+        #expect(t.turns.map(\.speaker) == [.named("Anna"), .voice(2), .named("Anna")])
+        #expect(t.turns.map(\.voice) == [10_000, 10_001, 10_000])
+        // The only one on the other side is still "Them"; with two, their numbers go on from the room's.
+        t.final(.them, segment: 1, start: 5, text: "Hi.")
+        t.place(segment: 1, [.init(voice: 0, start: 5, text: "Hi.")])
+        #expect(t.turns.last?.speaker == .them)
+        t.final(.them, segment: 2, start: 7, text: "Hello.")
+        t.place(segment: 2, [.init(voice: 1, start: 7, text: "Hello.")])
+        #expect(t.turns.suffix(2).map(\.speaker) == [.voice(3), .voice(4)])
+    }
+
+    @Test func theOwnerAloneTakesNoNumberFromTheOthers() {
+        var t = MeetingTranscript()
+        t.final(.me, segment: 1, start: 0, text: "Hi.")
+        t.place(.me, segment: 1, [.init(voice: 10_000, start: 0, text: "Hi.")])
+        for i in 0..<2 {
+            t.final(.them, segment: i, start: Double(i) * 2 + 2, text: "Hello.")
+            t.place(segment: i, [.init(voice: i, start: Double(i) * 2 + 2, text: "Hello.")])
+        }
+        #expect(t.turns.map(\.speaker) == [.me, .voice(1), .voice(2)])
+    }
+
+    @Test func aVoiceHeardOnlyOverTheMacsSoundIsNobodyInTheRoom() {
+        var room = CallVoices()
+        _ = room.add(1, words: [.init("Yes.", start: 0, end: 4)], end: 4)
+        _ = room.add(2, words: [.init("No.", start: 6, end: 10)], end: 10)
+        _ = room.hear([.init(voice: 0, start: 0, end: 4), .init(voice: 1, start: 6, end: 10)], until: 11) { $0.voice == 1 ? 0.9 : 0.1 }
+        #expect(room.isPerson(0) && !room.isPerson(1))
+        #expect(room.place(1).map(\.voice) == [0])
+        #expect(room.place(2).isEmpty)
+    }
+
     @Test func oneVoiceKeepsTheTextAsItWasPolished() {
         var t = MeetingTranscript()
         t.final(.them, segment: 1, start: 0, text: "At six.", waits: true)

@@ -1,8 +1,8 @@
 import Foundation
 
 /// What a note heard, line by line: the owner on the microphone ("You") and the Mac's sound ("Them"). A line is replaced by its
-/// partials while its sentence is open and fixed by its final; an echo is taken out. When the voices of the others are told
-/// apart, each of their lines has a voice, and a voice may have a name. Pure.
+/// partials while its sentence is open and fixed by its final; an echo is taken out. When the voices are told apart,
+/// each line has a voice, and a voice may have a name. Pure.
 public struct MeetingTranscript: Sendable, Equatable {
     public enum Channel: String, Sendable, Equatable, Codable {
         case me
@@ -16,7 +16,7 @@ public struct MeetingTranscript: Sendable, Equatable {
         public var start: Double
         public var text: String
         public var final: Bool
-        /// Whose it is among the others, by the voices model's number; nil when not known.
+        /// Whose it is on its side, by the number the note gives each voice; nil when not known.
         public var voice: Int?
         /// The voices model has not come this far yet.
         public var waits = false
@@ -28,10 +28,11 @@ public struct MeetingTranscript: Sendable, Equatable {
 
     /// Who a turn is by, as the note writes it.
     public enum Speaker: Sendable, Equatable {
+        /// The microphone, with one voice on it or not told apart.
         case me
         /// The others, not told apart; or the only one of them.
         case them
-        /// One of several others, numbered from 1 as they are heard.
+        /// One of several on a side, numbered from 1 through the whole note.
         case voice(Int)
         case named(String)
 
@@ -50,7 +51,7 @@ public struct MeetingTranscript: Sendable, Equatable {
     public struct Turn: Sendable, Equatable, Identifiable {
         public var channel: Channel
         public var speaker: Speaker
-        /// The voices model's number of who speaks, to give it a name.
+        /// Who speaks, to give it a name; nil for the owner alone at the microphone.
         public var voice: Int?
         public var start: Double
         public var lines: [Line]
@@ -77,7 +78,9 @@ public struct MeetingTranscript: Sendable, Equatable {
     public private(set) var shots: [Shot] = []
     /// The names of the voices, by the voices model's number.
     public var names: [Int: String] = [:]
-    /// The number each voice is written with: it keeps it, whatever is found out later.
+    /// The voices of each side, in the order they were heard.
+    private var heard: [Channel: [Int]] = [:]
+    /// The number each voice is written with: it keeps it, whatever is found out later. A side has them from its second voice.
     private var numbers: [Int: Int] = [:]
 
     public init() {}
@@ -105,36 +108,41 @@ public struct MeetingTranscript: Sendable, Equatable {
         insert(Line(channel: channel, segment: segment, start: start, text: text, final: true, waits: waits))
     }
 
-    /// Whose a sentence of the others is. One voice leaves its text as it was read; several take its place, each with its own
-    /// part. None is a sentence nobody was recognised in.
-    public mutating func place(segment: Int, _ pieces: [CallVoices.Piece]) {
-        guard let index = index(.them, segment), lines[index].final else { return }
-        for piece in pieces where numbers[piece.voice] == nil { numbers[piece.voice] = numbers.count + 1 }
-        let whole = lines.filter { $0.channel == .them && $0.segment == segment }
+    /// Whose a sentence is. One voice leaves its text as it was read; several take its place, each with its own part. None is a
+    /// sentence nobody was recognised in.
+    public mutating func place(_ channel: Channel = .them, segment: Int, _ pieces: [CallVoices.Piece]) {
+        guard let index = index(channel, segment), lines[index].final else { return }
+        for piece in pieces where !heard[channel, default: []].contains(piece.voice) { heard[channel, default: []].append(piece.voice) }
+        let side = heard[channel, default: []]
+        if side.count > 1 { for voice in side where numbers[voice] == nil { numbers[voice] = numbers.count + 1 } }
+        let whole = lines.filter { $0.channel == channel && $0.segment == segment }
         if pieces.count <= 1, whole.count == 1 {
             lines[index].voice = pieces.first?.voice
             lines[index].waits = false
             return
         }
         guard !pieces.isEmpty else { return }
-        remove(.them, segment: segment)
+        remove(channel, segment: segment)
         for (part, piece) in pieces.enumerated() {
-            insert(Line(channel: .them, segment: segment, start: piece.start, text: piece.text, final: true, voice: piece.voice, part: part))
+            insert(Line(channel: channel, segment: segment, start: piece.start, text: piece.text, final: true, voice: piece.voice, part: part))
         }
     }
 
-    /// Whether the others were told apart, or one of them recognised: the note's labels are then more than You and Them.
+    /// Whether voices were told apart, or one of the others recognised: the note's labels are then more than You and Them.
     public var hasVoices: Bool { turns.contains { $0.speaker != .me && $0.speaker != .them } }
 
-    /// The voices heard, as they are written, in the order of their numbers.
+    /// The voices heard, as they are written, in the order of their numbers. The owner alone at the microphone is not one of
+    /// them: there is nobody to tell them from, and "You" says it.
     public var voices: [(voice: Int, speaker: Speaker)] {
-        numbers.sorted { $0.value < $1.value }.map { ($0.key, speaker(of: $0.key)) }
+        let sides: [Channel] = heard[.me, default: []].count > 1 ? [.me, .them] : [.them]
+        return sides.flatMap { side in heard[side, default: []].map { ($0, speaker(of: $0, on: side)) } }
+            .sorted { numbers[$0.0, default: .max] < numbers[$1.0, default: .max] }
     }
 
-    private func speaker(of voice: Int) -> Speaker {
+    private func speaker(of voice: Int, on channel: Channel) -> Speaker {
+        if channel == .me, heard[.me, default: []].count < 2 { return .me }
         if let name = names[voice] { return .named(name) }
-        guard numbers.count > 1, let number = numbers[voice] else { return .them }
-        return .voice(number)
+        return numbers[voice].map { .voice($0) } ?? (channel == .me ? .me : .them)
     }
 
     /// A picture of the shared screen, in its place by time.
@@ -247,15 +255,16 @@ public struct MeetingTranscript: Sendable, Equatable {
         var turns: [Turn] = []
         for line in lines {
             let last = turns.last
-            // Until its voice is known, a sentence of the others goes on with the one speaking: most of the time it is them.
-            let follows = line.waits && last?.channel == .them
-            let speaker: Speaker = line.channel == .me ? .me
-                : follows ? last!.speaker : line.voice.map { self.speaker(of: $0) } ?? .them
+            // Until its voice is known, a sentence goes on with the one speaking on its side: most of the time it is them.
+            let follows = line.waits && last?.channel == line.channel
+            let speaker: Speaker = follows ? last!.speaker
+                : line.voice.map { self.speaker(of: $0, on: line.channel) } ?? (line.channel == .me ? .me : .them)
+            let voice = speaker == .me ? nil : line.voice
             if let last, last.channel == line.channel, last.speaker == speaker {
                 turns[turns.count - 1].lines.append(line)
-                if last.voice == nil { turns[turns.count - 1].voice = line.voice }
+                if last.voice == nil { turns[turns.count - 1].voice = voice }
             } else {
-                turns.append(Turn(channel: line.channel, speaker: speaker, voice: line.voice, start: line.start, lines: [line]))
+                turns.append(Turn(channel: line.channel, speaker: speaker, voice: voice, start: line.start, lines: [line]))
             }
         }
         return turns

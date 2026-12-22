@@ -513,6 +513,40 @@
         }
       }
     },
+    "A voiceprint is biometric data. It stays on this Mac. Ask the person first.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A voiceprint is biometric data. It stays on this Mac. Ask the person first."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’impronta vocale è un dato biometrico. Resta su questo Mac. Chiedi prima il permesso."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La huella de voz es un dato biométrico. Se queda en este Mac. Pide permiso antes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’empreinte vocale est une donnée biométrique. Elle reste sur ce Mac. Demandez d’abord l’accord."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Stimmabdruck ist ein biometrisches Merkmal. Er bleibt auf diesem Mac. Bitte vorher um Erlaubnis fragen."
+          }
+        }
+      }
+    },
     "Accessibility": {
       "localizations": {
         "en": {
@@ -1975,36 +2009,36 @@
         }
       }
     },
-    "Divides “Them” into the people in the call, as they speak. Click a voice in the note to name it.": {
+    "Tells apart the people in the call, and those in the room with you, as they speak. Click a voice in the note to name it.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Divides “Them” into the people in the call, as they speak. Click a voice in the note to name it."
+            "value": "Tells apart the people in the call, and those in the room with you, as they speak. Click a voice in the note to name it."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "In chiamata distingue i partecipanti invece di indicarli come “Altri”. Basta un clic su una voce nella nota per darle un nome."
+            "value": "Distingue chi partecipa alla chiamata e chi è nella stanza con te. Basta un clic su una voce nella nota per darle un nome."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Divide «Ellos» en las personas de la llamada, mientras hablan. Haz clic en una voz de la nota para ponerle nombre."
+            "value": "Distingue a las personas de la llamada y a las que están contigo, mientras hablan. Haz clic en una voz de la nota para ponerle nombre."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Divise « Autres » en personnes de l’appel, pendant qu’elles parlent. Cliquez sur une voix dans la note pour la nommer."
+            "value": "Distingue les personnes de l’appel et celles qui sont avec vous, pendant qu’elles parlent. Cliquez sur une voix dans la note pour la nommer."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Teilt „Andere“ in die Personen im Anruf auf, während sie sprechen. Klicke in der Notiz auf eine Stimme, um sie zu benennen."
+            "value": "Unterscheidet die Personen im Anruf und die im Raum bei dir, während sie sprechen. Klicke in der Notiz auf eine Stimme, um sie zu benennen."
           }
         }
       }

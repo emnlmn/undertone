@@ -1,6 +1,6 @@
 import Foundation
 
-/// Who said each sentence of a call, while it goes on. The sentences come from the speech model a moment after they are said;
+/// Who said each sentence of one side of a call, while it goes on. The sentences come from the speech model a moment after they are said;
 /// the stretches of the voices come from the voices model about 3 s behind. A sentence is placed once the voices have been
 /// heard past its end, and placed again if a voice in it turns out, later, to be a person. Pure.
 public struct CallVoices: Sendable {
@@ -28,18 +28,33 @@ public struct CallVoices: Sendable {
     private var spans: [Turns.Span] = []
     private var latest: [Int: Int] = [:]
     private var spoken: [Int: Double] = [:]
+    /// How much of each voice was heard while the Mac played sound.
+    private var over: [Int: Double] = [:]
     private var sentences: [Int: Sentence] = [:]
 
     public init() {}
 
-    /// More of the voices. Returns the sentences to place now.
-    public mutating func hear(_ new: [Turns.Span], until: Double) -> [Int] {
+    /// A voice on the microphone that speaks mostly while the Mac plays sound is one of the others, coming back from the
+    /// speakers: nobody in the room.
+    static let echoShare = 0.6
+
+    /// Whether a voice has spoken for long enough to be somebody, and is not an echo.
+    public func isPerson(_ voice: Int) -> Bool {
+        let time = spoken[voice, default: 0]
+        return time >= Turns.shortestVoice && over[voice, default: 0] < time * Self.echoShare
+    }
+
+    /// More of the voices. Returns the sentences to place now. `macShare` says how much of a stretch the Mac was playing sound
+    /// over, from 0 to 1: for the microphone, which hears the speakers too.
+    public mutating func hear(_ new: [Turns.Span], until: Double, macShare: (Turns.Span) -> Double = { _ in 0 }) -> [Int] {
         self.until = max(self.until, until)
         var people: Set<Int> = []
         for span in new where span.end > span.start {
-            let before = spoken[span.voice, default: 0]
-            spoken[span.voice] = before + span.end - span.start
-            if before < Turns.shortestVoice, spoken[span.voice]! >= Turns.shortestVoice { people.insert(span.voice) }
+            let before = isPerson(span.voice)
+            spoken[span.voice, default: 0] += span.end - span.start
+            over[span.voice, default: 0] += (span.end - span.start) * macShare(span)
+            // Found to be somebody, or an echo: what was placed with it, or without it, is placed again.
+            if before != isPerson(span.voice) { people.insert(span.voice) }
             // The stream is cut every few seconds: a voice that goes on over the cut is one stretch.
             if let index = latest[span.voice], span.start - spans[index].end < 0.05 {
                 spans[index].end = max(spans[index].end, span.end)
@@ -48,11 +63,11 @@ public struct CallVoices: Sendable {
                 spans.append(span)
             }
         }
-        let theirs = spans.filter { people.contains($0.voice) }
+        let changed = spans.filter { people.contains($0.voice) }
         let due = sentences.filter { _, sentence in
             guard sentence.end <= self.until else { return false }
             guard sentence.placed, let first = sentence.words.first else { return !sentence.placed }
-            return theirs.contains { $0.start < sentence.end && $0.end > first.start }
+            return changed.contains { $0.start < sentence.end && $0.end > first.start }
         }
         return due.keys.sorted()
     }
@@ -73,7 +88,7 @@ public struct CallVoices: Sendable {
         guard let words = sentences[sentence]?.words, let end = sentences[sentence]?.end else { return [] }
         sentences[sentence]?.placed = true
         guard let first = words.first else { return [] }
-        let near = spans.filter { spoken[$0.voice]! >= Turns.shortestVoice && $0.end > first.start - 1 && $0.start < end + 1 }
+        let near = spans.filter { isPerson($0.voice) && $0.end > first.start - 1 && $0.start < end + 1 }
         var pieces: [Piece] = []
         for (word, voice) in zip(words, Turns.voices(of: words, in: near)) {
             if pieces.last?.voice == voice {

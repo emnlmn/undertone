@@ -80,12 +80,20 @@ final class Notetaker {
     /// The call of the open note, for capturing its shared screens from any moment of it.
     private var screenCall: CallApps.App?
 
-    /// Whose the others' sentences are.
-    private var voices = CallVoices()
-    /// The voices are being followed: the sentences of the others wait to be told whose they are.
-    private var following = false
-    /// The voices model numbers its voices from 0 each time it begins: those of a second beginning in one note come after.
-    private var voiceBase = -100
+    /// Whose the sentences of one side are: the others in the call, or the owner and who is in the room with them.
+    private struct Side {
+        var voices = CallVoices()
+        /// The voices are being followed: the sentences wait to be told whose they are.
+        var following = false
+        /// The voices model numbers its voices from 0 each time it begins: those of a second beginning in one note come after,
+        /// and those of the microphone far from the others'.
+        var base: Int
+        var began = false
+
+        init(_ channel: Channel) { base = channel == .me ? 10_000 : 0 }
+    }
+
+    private var sides: [Channel: Side] = [.me: Side(.me), .them: Side(.them)]
     private var prints: [Int: [Float]] = [:]
     /// The names the owner gave in this note: no likeness changes them.
     private var given: [Int: String] = [:]
@@ -107,8 +115,7 @@ final class Notetaker {
         self.model?.canResume = false
         let model = NoteModel(started: Date())
         run = 0
-        voices = CallVoices()
-        voiceBase = -100
+        sides = [.me: Side(.me), .them: Side(.them)]
         prints = [:]
         given = [:]
         keeps = true
@@ -177,26 +184,27 @@ final class Notetaker {
     }
 
     private func listen(from started: Date) {
-        let (sound, tell) = AsyncStream<(audio: [Float], at: Int)>.makeStream()
         for channel in [Channel.me, .them] {
+            let (sound, tell) = AsyncStream<(audio: [Float], at: Int)>.makeStream()
             let (stream, feed) = AsyncStream<Chunk>.makeStream()
             feeds[channel] = feed
             let base = run * 1_000_000
             workers.append(Task {
-                await self.listen(channel, stream, started: started, base: base, tell: channel == .them ? tell : nil)
+                await self.listen(channel, stream, started: started, base: base, tell: tell)
             })
+            workers.append(Task { await self.follow(channel, sound) })
         }
-        workers.append(Task { await self.follow(sound) })
     }
 
-    /// Development: a recording as if the others had said it in a call, as fast as it can be read. Nothing is written.
-    func replay(_ samples: [Float]) async -> NoteModel {
+    /// Development: a recording as if the others had said it in a call, or as if it came from the microphone, as fast as it can be
+    /// read. Nothing is written.
+    func replay(_ samples: [Float], as channel: Channel = .them) async -> NoteModel {
         let model = start(silently: true)
         var at = 0
         while at < samples.count {
             let next = min(samples.count, at + 1600)
             // The first chunk ends now, so the note must have begun that much earlier.
-            feeds[.them]?.yield(Chunk(audio: Array(samples[at..<next]), arrived: model.started.addingTimeInterval(Double(next) / Engine.sampleRate)))
+            feeds[channel]?.yield(Chunk(audio: Array(samples[at..<next]), arrived: model.started.addingTimeInterval(Double(next) / Engine.sampleRate)))
             at = next
         }
         await stop()
@@ -299,7 +307,7 @@ final class Notetaker {
     // MARK: One channel
 
     private func listen(_ channel: Channel, _ stream: AsyncStream<Chunk>, started: Date, base: Int,
-                        tell: AsyncStream<(audio: [Float], at: Int)>.Continuation?) async {
+                        tell: AsyncStream<(audio: [Float], at: Int)>.Continuation) async {
         var settings = Ear.Settings()
         settings.threshold = 0.85  // FluidAudio's Silero on Core ML, its own default
         settings.release = 0.7
@@ -317,9 +325,9 @@ final class Notetaker {
             }
             let at = offset! + received
             received += chunk.audio.count
+            tell.yield((chunk.audio, at))
             if channel == .them {
                 theirs.append(chunk.audio, at: at)
-                tell?.yield((chunk.audio, at))
                 if model?.macSound == .waiting, Level.meter(chunk.audio) > 0.05 { model?.macSound = .heard }
             }
             pending += chunk.audio
@@ -340,7 +348,7 @@ final class Notetaker {
         for output in ear.flush() {
             await read(output.after(base), channel, offset: offset ?? 0, reader: reader)
         }
-        tell?.finish()
+        tell.finish()
     }
 
     /// One channel's reading: the sentences already final (or dropped as echo), and whether a partial is being read.
@@ -363,7 +371,7 @@ final class Notetaker {
                 // The others coming back from the speakers are not shown as mine even while they are read.
                 if channel == .me, Echo.isEchoLine(text, theirs: model.transcript.theirs(around: time),
                                                    macShare: macShare(at: offset + start, count: audio.count)) { return }
-                model.transcript.partial(channel, segment: segment, start: time, text: text, waits: channel == .them && following)
+                model.transcript.partial(channel, segment: segment, start: time, text: text, waits: sides[channel]!.following)
             }
 
         case .final(let segment, let start, let audio):
@@ -378,62 +386,66 @@ final class Notetaker {
                 log.info("Echo dropped: \(text.count) characters")
                 return
             }
-            let waits = channel == .them && following
+            let waits = sides[channel]!.following
             model.transcript.final(channel, segment: segment, start: time, text: text, waits: waits)
             if waits {
                 let words = (heard?.words ?? []).map { Turns.Word($0.text, start: time + $0.start, end: time + $0.end) }
-                if voices.add(segment, words: words, end: time + Self.seconds(audio.count)) { await place(segment) }
+                if sides[channel]!.voices.add(segment, words: words, end: time + Self.seconds(audio.count)) { await place(segment, channel) }
             }
             save()
         }
     }
 
-    // MARK: The voices of the others
+    // MARK: The voices of each side
 
-    /// Gives the others' sound to the voices model while the switch is on, from whenever the model is ready, and their
-    /// sentences the voices it finds.
-    private func follow(_ sound: AsyncStream<(audio: [Float], at: Int)>) async {
+    /// Gives a side's sound to the voices model while the switch is on, from whenever the model is ready, and its sentences the
+    /// voices it finds.
+    private func follow(_ channel: Channel, _ sound: AsyncStream<(audio: [Float], at: Int)>) async {
         /// From the model's own count of samples to the note's.
         var shift: Int?
         var batch: [Float] = []
         for await (audio, at) in sound {
             guard Voices.inNotes || !keeps else {
-                if following { await settle() }
+                if sides[channel]!.following { await settle(channel) }
                 shift = nil
                 batch = []
                 continue
             }
             if shift == nil {
                 // A new note is a new call; one taken up again goes on with its voices.
-                guard let (position, new) = await Voices.shared.follow(anew: voiceBase < 0) else { continue }
-                if new { voiceBase += 100 }
+                guard let (position, new) = await Voices.shared.follow(channel, anew: !sides[channel]!.began) else { continue }
+                if new, sides[channel]!.began { sides[channel]!.base += 100 }
+                sides[channel]!.began = true
                 shift = at - position
-                following = true
+                sides[channel]!.following = true
             }
             batch += audio
             // Every half second is often enough: the model takes 2.5 s at a time.
             guard batch.count >= Int(Engine.sampleRate / 2) else { continue }
-            if let heard = await Voices.shared.hear(batch) { await take(heard, shift: shift!) }
+            if let heard = await Voices.shared.hear(channel, batch) { await take(heard, channel, shift: shift!) }
             batch = []
         }
         guard let shift else { return }
-        if let heard = await Voices.shared.hear(batch) { await take(heard, shift: shift) }
-        if let heard = await Voices.shared.hearOut() { await take(heard, shift: shift) }
-        await settle()
+        if let heard = await Voices.shared.hear(channel, batch) { await take(heard, channel, shift: shift) }
+        if let heard = await Voices.shared.hearOut(channel) { await take(heard, channel, shift: shift) }
+        await settle(channel)
     }
 
-    private func take(_ heard: Voices.Heard, shift: Int) async {
-        let later = Self.seconds(shift)
-        let spans = heard.spans.map { Turns.Span(voice: voiceBase + $0.voice, start: later + $0.start, end: later + $0.end) }
-        let due = voices.hear(spans, until: later + heard.until)
-        for sentence in due { await place(sentence) }
-        for (voice, print) in heard.prints { prints[voiceBase + voice] = print }
-        if !heard.prints.isEmpty { recognise() }
+    private func take(_ heard: Voices.Heard, _ channel: Channel, shift: Int) async {
+        let later = Self.seconds(shift), base = sides[channel]!.base
+        let spans = heard.spans.map { Turns.Span(voice: base + $0.voice, start: later + $0.start, end: later + $0.end) }
+        let due = sides[channel]!.voices.hear(spans, until: later + heard.until) { span in
+            channel == .them ? 0
+                : Double(macShare(at: Int(span.start * Engine.sampleRate), count: Int((span.end - span.start) * Engine.sampleRate)))
+        }
+        for sentence in due { await place(sentence, channel) }
+        for (voice, print) in heard.prints { prints[base + voice] = print }
+        if !due.isEmpty || !heard.prints.isEmpty { recognise() }
         if !due.isEmpty || !heard.prints.isEmpty { save() }
     }
 
-    private func place(_ sentence: Int) async {
-        var pieces = voices.place(sentence)
+    private func place(_ sentence: Int, _ channel: Channel) async {
+        var pieces = sides[channel]!.voices.place(sentence)
         if pieces.count > 1 {
             // The sentence was polished whole; cut in two, each part is by itself.
             for index in pieces.indices {
@@ -441,25 +453,29 @@ final class Notetaker {
             }
             pieces.removeAll { $0.text.isEmpty }
         }
-        model?.transcript.place(segment: sentence, pieces)
+        model?.transcript.place(channel, segment: sentence, pieces)
     }
 
     /// No more is coming about the voices: what still waits is placed with what is known.
-    private func settle() async {
-        for sentence in voices.waiting() { await place(sentence) }
-        following = false
+    private func settle(_ channel: Channel) async {
+        for sentence in sides[channel]!.voices.waiting() { await place(sentence, channel) }
+        sides[channel]!.following = false
     }
 
     private func recognise() {
         guard let model else { return }
-        let names = VoiceNames.shared.book.names(for: prints.filter { given[$0.key] == nil })
+        // Only who is written in the note: an echo of Anna on the microphone must not take her name from her.
+        let written = Set(model.transcript.voices.map(\.voice))
+        let names = VoiceNames.shared.book.names(for: prints.filter { written.contains($0.key) && given[$0.key] == nil })
         model.transcript.names = names.filter { !given.values.contains($0.value) }.merging(given) { $1 }
     }
 
     /// The voices of this note heard for long enough to be known again, each with what names it here and in the book.
     func heardVoices() -> [VoiceNames.Heard] {
         guard let model else { return [] }
-        let guesses = VoiceNames.shared.book.names(for: prints.filter { model.transcript.names[$0.key] == nil }, guessing: true)
+        let guesses = VoiceNames.shared.book.names(for: prints.filter { voice, _ in
+            model.transcript.names[voice] == nil && model.transcript.voices.contains { $0.voice == voice }
+        }, guessing: true)
             .filter { !model.transcript.names.values.contains($0.value) }
         return model.transcript.voices.enumerated().compactMap { index, item in
             guard let print = prints[item.voice] else { return nil }

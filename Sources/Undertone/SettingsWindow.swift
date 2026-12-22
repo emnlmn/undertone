@@ -415,12 +415,12 @@ private struct VoicesPage: View {
                 Switch(title: "In Dictation", line: "Starts a new line for each speaker when several people dictate together.", on: Voices.inDictation) {
                     Voices.setInDictation($0); state.changes += 1
                 }
-                Switch(title: "In Notes", line: "Divides “Them” into the people in the call, as they speak. Click a voice in the note to name it.", on: Voices.inNotes) {
+                Switch(title: "In Notes", line: "Tells apart the people in the call, and those in the room with you, as they speak. Click a voice in the note to name it.", on: Voices.inNotes) {
                     Voices.setInNotes($0); state.changes += 1
                 }
             }
             if !unnamed.isEmpty {
-                Section("New Voices") {
+                Section("New Voices", line: "A voiceprint is biometric data. It stays on this Mac. Ask the person first.") {
                     ForEach(unnamed, id: \.print) { heard in
                         HStack(spacing: 20) {
                             VoiceprintView(prints: [heard.print]).frame(width: 72, height: 72)

@@ -6,7 +6,7 @@ import OSLog
 import UndertoneCore
 
 /// Who is speaking: NVIDIA Nemotron 3 Diarization on Core ML, on the Neural Engine, through FluidAudio. It hears a dictation
-/// whole, once it has ended, beside the speech model; the others in a call as they speak, about 3 s behind (`follow`, `hear`).
+/// whole, once it has ended, beside the speech model; each side of a call as it speaks, about 3 s behind (`follow`, `hear`).
 /// It tells up to 8 voices apart. Off until the owner turns it on in Settings, for dictation, for notes or for both: only then is the model downloaded (about 190 MB) and prepared, which takes minutes the first time and under
 /// a second later. A second, small model (CAM++, about 30 MB) draws the voiceprint
 /// that `VoiceNames` recognises a named voice by.
@@ -51,7 +51,7 @@ actor Voices {
     private let log = Logger(subsystem: "Undertone", category: "voices")
     private var diarizer: Nemotron3Diarizer?
     private var models: Nemotron3Models?
-    private var call: Call?
+    private var calls: [MeetingTranscript.Channel: Call] = [:]
     private var embedder: CampPlusEmbedder?
     private var loading: Task<Bool, Never>?
 
@@ -122,12 +122,12 @@ actor Voices {
     }
 
     private func unload() {
-        if !Self.enabled { diarizer = nil; models = nil; embedder = nil; call = nil }
+        if !Self.enabled { diarizer = nil; models = nil; embedder = nil; calls = [:] }
     }
 
     // MARK: A call, as it goes on
 
-    /// The others in the call of the open note, or of the last one, which may be taken up again: the model remembers who is who
+    /// One side of the call of the open note, the microphone or the others, or of the last one, which may be taken up again: the model remembers who is who
     /// for as long as this lives. Their sound is kept in memory only, and only until there is enough of each for a voiceprint.
     private struct Call {
         let diarizer: Nemotron3Diarizer
@@ -153,16 +153,16 @@ actor Voices {
 
     /// Begins to follow a call, or goes on with the one before. Returns where in it the next sample falls and whether it is a
     /// new one; nil while the model is not ready.
-    func follow(anew: Bool) -> (position: Int, new: Bool)? {
-        if !anew, let call { return (call.fed, false) }
+    func follow(_ side: MeetingTranscript.Channel, anew: Bool) -> (position: Int, new: Bool)? {
+        if !anew, let call = calls[side] { return (call.fed, false) }
         guard let models else { return nil }
-        call = Call(diarizer: Nemotron3Diarizer(config: .fast32, models: models))
+        calls[side] = Call(diarizer: Nemotron3Diarizer(config: .fast32, models: models))
         return (0, true)
     }
 
     /// More of the call's sound; nil when it was not enough to tell more.
-    func hear(_ audio: [Float]) async -> Heard? {
-        guard var call else { return nil }
+    func hear(_ side: MeetingTranscript.Channel, _ audio: [Float]) async -> Heard? {
+        guard var call = calls[side] else { return nil }
         call.fed += audio.count
         call.recent += audio
         call.diarizer.appendAudio(audio)
@@ -183,7 +183,7 @@ actor Voices {
             log.error("Voices of the call not heard: \(error.localizedDescription, privacy: .public)")
         }
         guard heard.until > 0 else {
-            self.call = call
+            calls[side] = call
             return nil
         }
         let most = Self.printed.last!
@@ -207,15 +207,15 @@ actor Voices {
             // Enough is enough: the sound of this voice is not needed again.
             if step == most { call.alone[voice] = [Float](repeating: 0, count: most) }
         }
-        self.call = call
+        calls[side] = call
         for (voice, sound) in due { heard.prints[voice] = await draw(sound) }
         return heard
     }
 
     /// The end of the call: what was still waiting for more sound is told apart with silence after it. The call can go on.
-    func hearOut() async -> Heard? {
-        guard call != nil else { return nil }
-        return await hear([Float](repeating: 0, count: Int((Nemotron3Config.fast32.latencySeconds + Nemotron3Config.fast32.chunkSeconds) * Engine.sampleRate)))
+    func hearOut(_ side: MeetingTranscript.Channel) async -> Heard? {
+        guard calls[side] != nil else { return nil }
+        return await hear(side, [Float](repeating: 0, count: Int((Nemotron3Config.fast32.latencySeconds + Nemotron3Config.fast32.chunkSeconds) * Engine.sampleRate)))
     }
 
     private func draw(_ sound: [Float]) async -> [Float]? {

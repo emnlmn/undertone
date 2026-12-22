@@ -401,9 +401,14 @@ private struct SpeakerName: View {
             Text("Who is speaking?").font(.headline)
             TextField("Name", text: $written)
                 .textFieldStyle(.roundedBorder)
-                .frame(width: 200)
+                .frame(width: 240)
                 .focused($focused)
                 .onSubmit { choose(written, voice) }
+            Text("A voiceprint is biometric data. It stays on this Mac. Ask the person first.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: 240, alignment: .leading)
             if !known.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(known.prefix(6), id: \.self) { person in

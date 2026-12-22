@@ -29,7 +29,7 @@ if let flag = CommandLine.arguments.firstIndex(of: "--transcribe"), CommandLine.
 }
 
 // `Undertone --note <audio file>`: the note of that recording, as if the others had said it in a call, with their voices told
-// apart as they speak. Nothing is written to the Notes folder.
+// apart as they speak; with `--mic` after it, as if they were all in the room. Nothing is written to the Notes folder.
 if let flag = CommandLine.arguments.firstIndex(of: "--note"), CommandLine.arguments.count > flag + 1 {
     let path = CommandLine.arguments[flag + 1]
     Task {
@@ -39,7 +39,7 @@ if let flag = CommandLine.arguments.firstIndex(of: "--note"), CommandLine.argume
             guard await Voices.shared.load() else { throw Engine.Failure.notReady }
             let samples = try AudioConverter().resampleAudioFile(path: path)
             let start = Date()
-            let note = await Notetaker(engine: engine).replay(samples)
+            let note = await Notetaker(engine: engine).replay(samples, as: CommandLine.arguments.contains("--mic") ? .me : .them)
             FileHandle.standardError.write(String(format: "%.1f s of sound in %.1f s\n", Double(samples.count) / Engine.sampleRate,
                                                   Date().timeIntervalSince(start)).data(using: .utf8)!)
             print(note.markdown)
