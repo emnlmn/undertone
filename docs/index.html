@@ -46,9 +46,9 @@ header a:hover, header button:hover { color: #fff; }
 #voice .words p { max-width: 25em; font-size: clamp(18px, 1.5vw, 21px); color: var(--dim); }
 .row { display: flex; flex-wrap: wrap; gap: 10px; }
 .stage { display: flex; flex-direction: column; align-items: center; }
-#body { width: min(100%, 66svh, 860px); aspect-ratio: 1; cursor: grab; touch-action: pan-y; }
+#body { width: min(100%, 66svh, 860px); aspect-ratio: 1; cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #body:active { cursor: grabbing; }
-#hold { min-width: 230px; margin-top: 4px; touch-action: none; user-select: none; -webkit-user-select: none; }
+#hold { min-width: 230px; margin-top: 4px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #hold[aria-pressed=true] { background: var(--light); color: #000; }
 #note { min-height: 3em; margin-top: 14px; max-width: 32em; text-align: center; font-size: 14px; color: var(--dim); }
 
@@ -361,28 +361,45 @@ void main() {
 })();
 
 // ---- The visitor's voice, while the button is held. The sound is measured and let go of: nothing is kept or sent.
-const mic = { on: false, level: 0, heard: 0 };
+const mic = { on: false, level: 0, heard: 0, loud: null, past: [], awake: 0 };
 const bands = { sum: new Float64Array(SIZE), count: 0 };
+const running = (context) => Promise.race([context.resume().catch(() => {}), new Promise((r) => setTimeout(r, 500))]).then(() => context.state === 'running');
 const open = async () => {
-  // Made while the press still counts as one: after the browser's question it could be refused.
-  const context = new AudioContext(); let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false } }); } catch (e) { context.close(); throw e; }
-  const analyser = context.createAnalyser(); analyser.fftSize = 4096; analyser.smoothingTimeConstant = .4;
-  context.createMediaStreamSource(stream).connect(analyser); await context.resume();
-  Object.assign(mic, { stream, context, analyser, wave: new Float32Array(analyser.fftSize), tones: new Float32Array(analyser.frequencyBinCount) });
+  // One context is made while the press still counts as one. The iPhone changes its sound hardware as the microphone opens, and a
+  // context from before can stay silent: a new one is preferred, and the first is there in case the new one may not start.
+  const first = new AudioContext(); let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } }); } catch (e) { first.close(); throw e; }
+  let context = new AudioContext();
+  if (await running(context)) first.close(); else { context.close(); context = first; await running(context); }
+  context.onstatechange = () => { if (mic.context === context && context.state !== 'running' && context.state !== 'closed') context.resume().catch(() => {}); };
+  const analyser = context.createAnalyser(), mute = context.createGain(); analyser.fftSize = 4096; analyser.smoothingTimeConstant = .5; mute.gain.value = 0;
+  context.createMediaStreamSource(stream).connect(analyser).connect(mute).connect(context.destination);
+  Object.assign(mic, { stream, context, analyser, loud: null, past: [], awake: 0, wave: new Float32Array(2048), tones: new Float32Array(analyser.frequencyBinCount) });
 };
 const shut = () => { mic.stream?.getTracks().forEach((t) => t.stop()); mic.context?.close(); mic.stream = mic.context = mic.analyser = null; mic.level = 0; };
+// What stands out against its neighbours is what makes a voice that voice, not how loud it is.
+const outstanding = (row) => {
+  const out = row.map((x, i) => { let sum = 0, n = 0; for (let k = Math.max(0, i - 12); k < Math.min(SIZE, i + 13); k++) { sum += row[k]; n++; } return x - sum / n; });
+  const size = Math.sqrt(out.reduce((a, b) => a + b * b, 0) / SIZE) || 1; return out.map((x) => x / size);
+};
 const hear = (dt) => {
   if (!mic.analyser) return;
   mic.analyser.getFloatTimeDomainData(mic.wave); let power = 0; for (const x of mic.wave) power += x * x;
-  const loud = 20 * Math.log10(Math.sqrt(power / mic.wave.length) + 1e-6); mic.level = Math.max(0, Math.min(1, (loud + 55) / 35));
-  if (mic.level < .25) return;
+  const loud = 20 * Math.log10(Math.sqrt(power / mic.wave.length) + 1e-6);
+  // Microphones differ by 30 dB and more: a voice is what rises over the room's own quiet, the lowest of the last second and a half.
+  if (loud < -100) { mic.level = 0; return; } // a microphone still waking up gives pure silence: it says nothing about the room
+  if ((mic.awake += dt) < .15) return; // nor does its first moment, half silence and half sound
+  mic.loud = mic.loud === null ? loud : mic.loud + (loud - mic.loud) * (1 - Math.exp(-dt / .06));
+  const at = performance.now(); mic.past.push([at, mic.loud]); while (at - mic.past[0][0] > 1500) mic.past.shift();
+  const quiet = Math.max(-76, Math.min(...mic.past.map((p) => p[1])));
+  mic.level = Math.max(0, Math.min(1, (mic.loud - quiet - 4) / 24));
+  if (mic.loud < quiet + 6) return;
   mic.heard += dt; mic.analyser.getFloatFrequencyData(mic.tones); bands.count++;
-  const step = mic.context.sampleRate / mic.analyser.fftSize;
-  for (let i = 0; i < SIZE; i++) { const f = 90 * (6000 / 90) ** (i / (SIZE - 1)); bands.sum[i] += Math.max(-120, mic.tones[Math.round(f / step)]); }
-  // What stands out against its neighbours is what makes a voice that voice, not how loud it is.
-  const mean = Array.from(bands.sum, (x) => x / bands.count), out = mean.map((x, i) => { const near = mean.slice(Math.max(0, i - 12), i + 13); return x - near.reduce((a, b) => a + b) / near.length; });
-  const size = Math.sqrt(out.reduce((a, b) => a + b * b, 0) / SIZE) || 1; target = out.map((x) => x / size);
+  const step = mic.context.sampleRate / mic.analyser.fftSize, now = [];
+  for (let i = 0; i < SIZE; i++) { const f = 90 * (6000 / 90) ** (i / (SIZE - 1)); now.push(Math.max(-140, mic.tones[Math.round(f / step)])); bands.sum[i] += now[i]; }
+  mic.mean = outstanding(Array.from(bands.sum, (x) => x / bands.count));
+  // While it speaks, the form also follows the sound of this very moment; at the end only the voice is left.
+  const moment = outstanding(now); target = mic.mean.map((x, i) => x * .7 + moment[i] * .7);
 };
 
 // ---- The figure on stage.
@@ -392,16 +409,16 @@ const GOAL = 4; let held = false, pretending = false, grabbed = null, last = 0, 
 const stage = $('#body'), hold = $('#hold');
 const chatter = (t) => Math.max(0, Math.sin(t * 5.1) * .5 + Math.sin(t * 8.7 + 1) * .35 + .35);
 const frame = (ms) => {
-  waiting = 0; const now = ms / 1000, dt = Math.min(.05, now - last), calm = still.matches; last = now;
+  waiting = 0; const now = ms / 1000, dt = Math.min(.1, now - last), calm = still.matches; last = now;
   const ease = (from, to, over) => (calm ? to : from + (to - from) * (1 - Math.exp(-dt / over)));
-  if (held && !pretending) { hear(dt); figure.part = Math.min(1, mic.heard / GOAL); }
+  if (held && !pretending) { hear(dt); figure.part = mic.heard ? Math.min(1, .2 + .8 * mic.heard / GOAL) : 0; }
   if (pretending) { mic.heard += dt; figure.part = Math.min(1, mic.heard / GOAL); }
   if (free && (mic.heard >= GOAL || ms - began > 15000)) finish();
   const sound = pretending ? chatter(now) : held ? mic.level : 0;
-  figure.form = ease(figure.form, figure.part, .4); figure.level = ease(figure.level, calm ? 0 : sound, .09);
+  figure.form = ease(figure.form, figure.part, .4); figure.level = ease(figure.level, calm ? 0 : sound * (held ? 1.8 : 1), .07);
   figure.light = ease(figure.light, held ? 1 : .5 + .5 * figure.part, .2);
-  const near = calm ? 1 : 1 - Math.exp(-dt / .4); shape = shape.map((x, i) => x + (target[i] - x) * near);
-  if (!calm) { figure.time += dt; figure.push *= Math.exp(-dt * 3); if (!grabbed) figure.spin += dt * (.1 + figure.push + .3 * figure.level); }
+  const near = calm ? 1 : 1 - Math.exp(-dt / (held ? .16 : .4)); shape = shape.map((x, i) => x + (target[i] - x) * near);
+  if (!calm) { figure.time += dt; figure.push *= Math.exp(-dt * 3); if (!grabbed?.turning) figure.spin += dt * (.1 + figure.push + .3 * figure.level); }
   sculptor?.(stage, shape, figure);
   if ((seen && !calm) || held || pretending) wake();
 };
@@ -421,7 +438,7 @@ const down = async () => {
   if (asking) return; if (held) return finish();
   pressed = true;
   if (!navigator.mediaDevices?.getUserMedia) return start(true);
-  asking = true; const slow = setTimeout(() => tell('allow'), 400);
+  asking = true; const slow = setTimeout(() => tell('allow'), 800);
   let made = false; try { await open(); } catch { made = true; }
   clearTimeout(slow); asking = false; start(made);
 };
@@ -429,7 +446,7 @@ const finish = () => {
   held = free = false; label(); figure.part = 1;
   if (!pretending) {
     shut();
-    if (mic.heard < .4) { target = shape = madeUp(3); tell('none'); } else tell(mic.heard < GOAL * .6 ? 'more' : 'done');
+    if (mic.heard < .4) { target = shape = madeUp(3); tell('none'); } else { target = mic.mean; tell(mic.heard < GOAL * .6 ? 'more' : 'done'); }
   }
   pretending = false; wake();
 };
@@ -440,9 +457,21 @@ for (const k of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) ho
 hold.addEventListener('contextmenu', (e) => e.preventDefault());
 hold.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (!e.repeat) down(); } });
 hold.addEventListener('keyup', (e) => { if (e.key === ' ' || e.key === 'Enter') up(); });
-stage.addEventListener('pointerdown', (e) => { stage.setPointerCapture(e.pointerId); grabbed = [e.clientX, e.clientY]; });
-stage.addEventListener('pointermove', (e) => { if (!grabbed) return; const dx = e.clientX - grabbed[0], dy = e.clientY - grabbed[1]; figure.spin += dx * .008; figure.push = dx * .35; figure.tilt = Math.max(.15, Math.min(1.5, figure.tilt + dy * .005)); grabbed = [e.clientX, e.clientY]; wake(); });
-for (const k of ['pointerup', 'pointercancel']) stage.addEventListener(k, () => { grabbed = null; });
+// A finger that goes up or down scrolls the page, and the body keeps turning as if untouched; one that goes sideways turns it.
+// A mouse turns it both ways. Let go in motion, it carries on and slows down.
+stage.addEventListener('pointerdown', (e) => { if (e.button || !e.isPrimary) return; grabbed = { x: e.clientX, y: e.clientY, at: e.timeStamp, touch: e.pointerType === 'touch', turning: e.pointerType !== 'touch' }; if (grabbed.turning) stage.setPointerCapture(e.pointerId); });
+stage.addEventListener('pointermove', (e) => {
+  if (!grabbed || !e.isPrimary) return;
+  const dx = e.clientX - grabbed.x, dy = e.clientY - grabbed.y;
+  if (!grabbed.turning) { if (Math.abs(dx) < 6 || Math.abs(dx) < Math.abs(dy)) return; grabbed.turning = true; }
+  else {
+    const gone = Math.max(4, e.timeStamp - grabbed.at) / 1000; figure.spin += dx * .008;
+    figure.push += (Math.max(-7, Math.min(7, dx * .008 / gone)) - figure.push) * .4;
+    if (!grabbed.touch) figure.tilt = Math.max(.15, Math.min(1.5, figure.tilt + dy * .005));
+  }
+  grabbed.x = e.clientX; grabbed.y = e.clientY; grabbed.at = e.timeStamp; wake();
+});
+for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) stage.addEventListener(k, (e) => { if (e.isPrimary) grabbed = null; });
 const onStage = new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen) wake(); }); onStage.observe(stage);
 
 // ---- The three voices of a call: each moves only while it speaks.
@@ -531,7 +560,7 @@ if (!still.matches) {
   new IntersectionObserver(([e]) => { if (!e.isIntersecting && there) { there = false; blank(); } }).observe(scene);
 } else screens[1].style.opacity = 1;
 
-let resized; addEventListener('resize', () => { cancelAnimationFrame(resized); resized = requestAnimationFrame(() => { portraits(); wake(); }); });
+let resized, wide = innerWidth; addEventListener('resize', () => { if (innerWidth === wide && matchMedia('(pointer: coarse)').matches) return; wide = innerWidth; cancelAnimationFrame(resized); resized = requestAnimationFrame(() => { portraits(); wake(); }); });
 still.addEventListener('change', wake); wake();
 }
 </script>
