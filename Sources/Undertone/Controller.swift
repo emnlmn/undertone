@@ -4,7 +4,7 @@ import FluidAudio
 import OSLog
 import UndertoneCore
 
-/// The app. fn (or the pill's microphone) opens a dictation: the microphone records, and its end reads the speech with the model
+/// The app. The dictation key, fn unless another is chosen (or the pill's microphone) opens a dictation: the microphone records, and its end reads the speech with the model
 /// and types the text into the field in focus. ⌥M (or the pill's Notetaker) opens a note: the microphone and the Mac's sound, read
 /// as they are spoken into a window and written to the Notes folder (see Notetaker). Every dictation is also kept in the history, so nothing said is lost when no field takes it.
 @MainActor
@@ -110,14 +110,13 @@ final class Controller {
         }
         updateHint()
 
-        let hotkey = Hotkey { [weak self] event in self?.handle(event) }
-        Hotkey.silenceFnKey()
+        let hotkey = Hotkey(Shortcuts.shared[.dictate]) { [weak self] event in self?.handle(event) }
         hotkey.install()
         self.hotkey = hotkey
-        noteShortcut = GlobalShortcut(keyCode: kVK_ANSI_M, modifiers: optionKey) { [weak self] in self?.toggleNote() }
-        if noteShortcut == nil { log.error("Option-M is taken by another app") }
-        pasteShortcut = GlobalShortcut(keyCode: kVK_ANSI_V, modifiers: optionKey) { [weak self] in self?.pasteLastDictation() }
-        if pasteShortcut == nil { log.error("Option-V is taken by another app") }
+        takeShortcuts()
+        Shortcuts.shared.onRelease = { [weak self] release in
+            if release { self?.releaseShortcuts() } else { self?.takeShortcuts() }
+        }
 
         recorder.onLevel = { [weak self] level in
             DispatchQueue.main.async {
@@ -150,6 +149,35 @@ final class Controller {
         loadModel()
     }
 
+    /// The shortcuts as they are chosen now.
+    private func takeShortcuts() {
+        releaseShortcuts()
+        let shortcuts = Shortcuts.shared
+        if hotkey?.shortcut != shortcuts[.dictate] { hotkey?.shortcut = shortcuts[.dictate] }
+        Hotkey.claimFnKey(shortcuts[.dictate] == .fn)
+        noteShortcut = GlobalShortcut(shortcuts[.note]) { [weak self] in
+            Shortcuts.shared.flash(.note)
+            self?.toggleNote()
+        }
+        pasteShortcut = GlobalShortcut(shortcuts[.paste]) { [weak self] in
+            Shortcuts.shared.flash(.paste)
+            self?.pasteLastDictation()
+        }
+        var blocked: Set<Shortcuts.Action> = []
+        if noteShortcut == nil { blocked.insert(.note) }
+        if pasteShortcut == nil { blocked.insert(.paste) }
+        if !blocked.isEmpty { log.error("Shortcuts taken by another app: \(blocked.map(\.rawValue), privacy: .public)") }
+        shortcuts.blocked = blocked
+        updateHint()
+    }
+
+    private func releaseShortcuts() {
+        noteShortcut?.remove()
+        noteShortcut = nil
+        pasteShortcut?.remove()
+        pasteShortcut = nil
+    }
+
     func showSettings(_ page: SettingsWindow.Page? = nil) { settings.show(page) }
 
     /// The welcome again, from Settings; or, with `--onboarding`, at one of its steps for a screenshot.
@@ -170,7 +198,7 @@ final class Controller {
     }
 
     /// ⌥M and the Notetaker button: start a note, or end the one that is open. Nothing while a dictation is open.
-    func toggleNote(from source: String = "⌥M or the menu") {
+    func toggleNote(from source: String = "the shortcut or the menu") {
         if notetaker.isRunning {
             stopNote()
         } else if session == nil, !gesture.isOpen {
@@ -426,7 +454,7 @@ final class Controller {
     func preview(_ state: String) {
         overlay.model.hovering = state == "hover" || state == "notehover"
         overlay.model.overNote = state == "notehover"
-        if overlay.model.hovering { overlay.setHint(String(localized: "Dictate"), key: "fn") }
+        if overlay.model.hovering { overlay.setHint(String(localized: "Dictate"), key: Shortcuts.shared.text(.dictate)) }
         let voice = (0..<Overlay.Model.bars).map { i in Float(0.15 + 0.75 * abs(sin(Double(i) * 0.55) * cos(Double(i) * 0.21))) }
         switch state {
         case "loading": overlay.setProgress(0.42); overlay.show(.idle)
@@ -483,6 +511,15 @@ final class Controller {
                              for: 60, save: { print("saved", $0) }, decline: {})
         case "settings", "settings-microphones", "settings-dictation", "settings-voices":
             settings.show(SettingsWindow.Page(rawValue: String(state.dropFirst("settings-".count))) ?? .general, front: false)
+        case "settings-shortcuts", "settings-shortcuts-listening", "settings-shortcuts-held", "settings-shortcuts-refused", "settings-shortcuts-pressed":
+            settings.show(.shortcuts, front: false)
+            switch state.split(separator: "-").last {
+            case "listening": Shortcuts.shared.pretend(.dictate)
+            case "held": Shortcuts.shared.pretend(.note, held: ["⌃", "⌥"])
+            case "refused": Shortcuts.shared.pretend(.paste, held: ["⌥", "M"], refusal: .used(.note))
+            case "pressed": Shortcuts.shared.pretend(nil, pressed: .dictate)
+            default: break
+            }
         case "settings-loading", "settings-preparing", "settings-failed":
             Voices.status.freeze(state == "settings-loading" ? .downloading(0.62) : state == "settings-preparing" ? .preparing : .failed)
             settings.show(.voices, front: false)
@@ -612,7 +649,7 @@ final class Controller {
     /// What the microphone's hint on the open idle pill says.
     private func updateHint() {
         switch model {
-        case .ready: overlay.setHint(String(localized: "Dictate"), key: "fn")
+        case .ready: overlay.setHint(String(localized: "Dictate"), key: Shortcuts.shared.text(.dictate))
         case .loading(let what): overlay.setHint(what, key: nil)
         case .failed: overlay.setHint(String(localized: "The speech model failed: see the menu"), key: nil)
         }
@@ -637,14 +674,26 @@ final class Controller {
         pasteOnceReleased(text, tries: 100)
     }
 
+    /// The modifiers that would turn a posted ⌘V into something else.
+    private var modifiersHeld: Bool { !NSEvent.modifierFlags.isDisjoint(with: [.option, .control, .shift]) }
+
+    /// The same for a dictation: its key may have ⌥ in it, or be ⌥, and already be held for the next one.
+    private func modifiersReleased() async {
+        var tries = 100
+        while modifiersHeld, tries > 0 || hotkey?.isDown == true {
+            tries -= 1
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
     /// ⌘V posted while ⌥ is still held can reach the app as ⌥⌘V: it waits for the release, two seconds at most.
     private func pasteOnceReleased(_ text: String, tries: Int) {
-        if NSEvent.modifierFlags.contains(.option), tries > 0 {
+        if modifiersHeld, tries > 0 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in self?.pasteOnceReleased(text, tries: tries - 1) }
             return
         }
         let app = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
-        log.info("Paste last: into \(app, privacy: .public), Accessibility \(Permissions.accessibility), ⌥ released \(tries > 0)")
+        log.info("Paste last: into \(app, privacy: .public), Accessibility \(Permissions.accessibility), modifiers released \(tries > 0)")
         Inserter.insert(text)
     }
 
@@ -652,10 +701,10 @@ final class Controller {
 
     private func handle(_ event: HoldGesture.Event) {
         // The welcome and Settings draw a voice while fn is held: that is not a dictation.
-        if FnHold.shared.takes(event) { return }
-        // While a note is taken fn does not dictate (the note would hear it, and Escape in a call must not end the note).
+        if KeyHold.shared.takes(event) { return }
+        // While a note is taken the key does not dictate (the note would hear it, and Escape in a call must not end the note).
         if notetaker.isRunning {
-            if case .fnDown = event { overlay.banner(String(localized: "The Notetaker is listening · ⌥M ends it"), for: 2) }
+            if case .press = event { overlay.banner(String(localized: "The Notetaker is listening · \(Shortcuts.shared.text(.note)) ends it"), for: 2) }
             return
         }
         for action in gesture.handle(event) { perform(action) }
@@ -867,6 +916,7 @@ final class Controller {
                     return
                 }
                 let words = text.split(whereSeparator: \.isWhitespace).count
+                await modifiersReleased()
                 caretLine.land(text)
                 Inserter.insert(text)
                 setup.written = .init(words: words, seconds: took)

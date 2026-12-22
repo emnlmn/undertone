@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Your own shortcuts.** Choose the key you hold to dictate, and the ones for notes, pasting again and naming a voice, in Settings, under Shortcuts. Click one and press the new keys.
+- **Who is in the room, too.** With Tell Voices Apart on in notes, the people at your microphone are told apart like those in the call. Alone, you are still *You*.
+- Naming a voice in a note now reminds you that a voiceprint is biometric data, and to ask the person first.
+
 ## 0.5.0 · December 22, 2026
 
 - **Who said what.** Undertone tells voices apart, in your notes and when several people dictate together. Name a voice once and it is recognized the next time. Only its voiceprint is kept, on your Mac, never the sound. Turn it on in Settings, under Voices.

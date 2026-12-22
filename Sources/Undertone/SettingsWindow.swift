@@ -4,17 +4,18 @@ import ServiceManagement
 import SwiftUI
 import UndertoneCore
 
-/// The settings: one window of the island's paper, four pages, no Save. A change is made the moment it is chosen. Everything
-/// works from the keyboard: ⌘1 to ⌘4 for the pages, Tab through a page, Space for a switch, Esc or ⌘W to close.
+/// The settings: one window of the island's paper, five pages, no Save. A change is made the moment it is chosen. Everything
+/// works from the keyboard: ⌘1 to ⌘5 for the pages, Tab through a page, Space for a switch, Esc or ⌘W to close.
 @MainActor
 final class SettingsWindow: NSObject, NSWindowDelegate {
     enum Page: String, CaseIterable {
-        case general, microphones, dictation, voices
+        case general, microphones, shortcuts, dictation, voices
 
         var title: String {
             switch self {
             case .general: String(localized: "General")
             case .microphones: String(localized: "Microphones")
+            case .shortcuts: String(localized: "Shortcuts")
             case .dictation: String(localized: "Dictation and Notes")
             case .voices: String(localized: "Voices")
             }
@@ -24,6 +25,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             switch self {
             case .general: "gearshape.fill"
             case .microphones: "mic.fill"
+            case .shortcuts: "keyboard.fill"
             case .dictation: "waveform"
             case .voices: "person.wave.2.fill"
             }
@@ -102,6 +104,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         window.center()
         return window
     }
+
+    /// Another window or app has the keyboard: a new shortcut is not waited for any more.
+    func windowDidResignKey(_ notification: Notification) { Shortcuts.shared.cancel() }
 
     func windowWillClose(_ notification: Notification) {
         timer?.invalidate()
@@ -202,6 +207,7 @@ private struct SettingsView: View {
         switch state.page {
         case .general: GeneralPage(controller: controller, state: state)
         case .microphones: MicrophonesPage(order: MicrophoneOrder.shared, state: state)
+        case .shortcuts: ShortcutsPage()
         case .dictation: DictationPage(controller: controller, state: state)
         case .voices: VoicesPage(names: VoiceNames.shared, state: state)
         }
@@ -344,6 +350,15 @@ private struct MicrophonesPage: View {
     }
 }
 
+private struct ShortcutsPage: View {
+    var body: some View {
+        Section("Keys", line: "They work in every app. Click one, then press the keys you want.") {
+            ShortcutList(shortcuts: Shortcuts.shared)
+        }
+        .onDisappear { Shortcuts.shared.cancel() }
+    }
+}
+
 private struct DictationPage: View {
     let controller: Controller
     let state: SettingsWindow.State
@@ -367,7 +382,7 @@ private struct DictationPage: View {
         // Read here, in the page: read by the window alone, SwiftUI finds the page's inputs unchanged and leaves it as it was.
         let _ = state.changes
         Group {
-            Section("Dictation", line: "Hold fn and speak to type in any app.") {
+            Section("Dictation", line: "Hold \(Shortcuts.shared.text(.dictate)) and speak to type in any app.") {
                 Switch(title: "Text Preview", line: "Shows the words above the cursor as you speak, before they are typed.", on: CaretLine.enabled) {
                     CaretLine.enabled = $0; changed()
                 }
@@ -377,7 +392,7 @@ private struct DictationPage: View {
                     }
                 }
             }
-            Section("Notes", line: "Press ⌥M to transcribe a call and save it as a Markdown file.") {
+            Section("Notes", line: "Press \(Shortcuts.shared.text(.note)) to transcribe a call and save it as a Markdown file.") {
                 Switch(title: "Offer Notes for Calls", line: "Asks whether to take notes when it detects a call in Zoom, Teams, Meet, or another call app.", on: controller.offersNotesForCalls) { controller.offersNotesForCalls = $0; changed() }
                 Switch(title: "Capture Shared Screens", line: "Saves the slides and documents shared in a call as images in the note, never the participants’ video. Requires Screen Recording.", on: controller.capturesSharedScreens) {
                     controller.capturesSharedScreens = $0; changed()

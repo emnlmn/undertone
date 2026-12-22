@@ -131,7 +131,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.setup.refresh() }
         }
-        FnHold.shared.begin(self, wants: { [weak self] in
+        KeyHold.shared.begin(self, wants: { [weak self] in
             guard let self, self.flow.step == .voice, let window = self.window, window.isVisible, NSApp.mainWindow === window || window.isKeyWindow
             else { return false }
             return true
@@ -196,7 +196,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         timer?.invalidate()
         timer = nil
-        FnHold.shared.end(self)
+        KeyHold.shared.end(self)
         setup.voice.close()
     }
 
@@ -294,7 +294,7 @@ private struct OnboardingView: View {
             VoiceGuide(voice: voice, microphone: setup.microphone,
                        opening: (String(localized: "What does your voice look like?"),
                                  "It has a figure of its own. A few seconds of talking draw it,\nand the sound never leaves this Mac."),
-                       ready: (String(localized: "Hold fn and talk."), "What was the best part of your week?"))
+                       ready: (String(localized: "Hold \(Shortcuts.shared.text(.dictate)) and talk."), "What was the best part of your week?"))
         case .name: NamePage(voice: voice, name: $flow.name)
         case .everywhere: EverywherePage(setup: setup)
         case .done: DonePage(name: flow.name, words: voice.words, launchAtLogin: $launchAtLogin, cleansNotes: $cleansNotes)
@@ -402,7 +402,7 @@ struct VoiceGuide: View {
                 .transition(.opacity)
             lead
             Group {
-                if microphone == .authorized, voice.loaded, voice.phase == .waiting, voice.spoken == 0 {
+                if microphone == .authorized, voice.loaded, voice.phase == .waiting, voice.spoken == 0, Shortcuts.shared[.dictate] == .fn {
                     Text("No fn key? Press and hold the figure.")
                 } else if voice.phase == .listening, voice.part < 1 {
                     // Seconds of speech, not of the clock: a pause stops them.
@@ -455,9 +455,9 @@ struct VoiceGuide: View {
         } else if let problem = voice.problem {
             Text(problem).font(.system(size: 15)).foregroundStyle(Style.dim).padding(.top, 10)
         } else if voice.missed {
-            Lead("Nothing heard. Hold fn until you’ve finished talking.")
+            Lead("Nothing heard. Hold \(Shortcuts.shared.text(.dictate)) until you’ve finished talking.")
         } else if voice.phase == .waiting, voice.spoken > 0 {
-            Lead("Your figure is waiting. Hold fn again and go on.")
+            Lead("Your figure is waiting. Hold \(Shortcuts.shared.text(.dictate)) again and go on.")
         } else {
             Lead(ready.line)
         }
@@ -551,7 +551,7 @@ private struct EverywherePage: View {
                             }
                         }
                         PermissionRow(
-                            symbol: "accessibility", title: "Accessibility", line: "To use fn in every app and type where the cursor is.",
+                            symbol: "accessibility", title: "Accessibility", line: "To use \(Shortcuts.shared.text(.dictate)) in every app and type where the cursor is.",
                             granted: setup.accessibility, action: "Open Settings"
                         ) {
                             // The prompt puts Undertone in the list, unticked; the button then opens the list.
@@ -631,11 +631,11 @@ private struct TryPart: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Title(String(localized: setup.written != nil ? "It works. One step to go." : setup.model == .ready ? "Hold fn. Say anything." : "Preparing dictation…"))
+            Title(String(localized: setup.written != nil ? "It works. One step to go." : setup.model == .ready ? "Hold \(Shortcuts.shared.text(.dictate)). Say anything." : "Preparing dictation…"))
             if setup.model == .ready {
                 Lead("Your words land where the cursor is, here and in every app.")
             } else {
-                Lead("The speech model is still on its way. Hold fn as soon as it’s here.")
+                Lead("The speech model is still on its way. Hold \(Shortcuts.shared.text(.dictate)) as soon as it’s here.")
             }
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $text)
@@ -689,8 +689,8 @@ private struct DonePage: View {
                     .padding(.top, 10)
             }
             VStack(alignment: .leading, spacing: 18) {
-                ShortcutRow(keys: ["fn", "fn"], title: "Speak without holding", line: "Tap fn twice, then once more when you’re done.")
-                ShortcutRow(keys: ["⌥", "M"], title: "Notes for your meetings", line: "Undertone offers them when a call begins.")
+                ShortcutRow(keys: Shortcuts.doubled, title: "Speak without holding", line: "Tap \(Shortcuts.shared.text(.dictate)) twice, then once more when you’re done.")
+                ShortcutRow(keys: KeyName.caps(Shortcuts.shared[.note]), title: "Notes for your meetings", line: "Undertone offers them when a call begins.")
             }
             .frame(width: 540, alignment: .leading)
             .padding(.top, 28)
@@ -772,7 +772,8 @@ private struct ShortcutRow: View {
                         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(0.1)))
                 }
             }
-            .frame(width: 76, alignment: .leading)
+            .fixedSize()
+            .frame(minWidth: 76, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 14, weight: .semibold))
                 Text(line).font(.system(size: 13)).foregroundStyle(Style.dim)

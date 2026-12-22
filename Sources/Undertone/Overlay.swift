@@ -359,7 +359,7 @@ final class Overlay {
         // VoiceOver hears it: the pill never takes the focus, so nothing else would tell it.
         NSAccessibility.post(
             element: NSApp as Any, notification: .announcementRequested,
-            userInfo: [.announcement: String(localized: "\(title). Take notes with Option M."), .priority: NSAccessibilityPriorityLevel.high.rawValue]
+            userInfo: [.announcement: String(localized: "\(title). Take notes with \(Shortcuts.shared.text(.note))."), .priority: NSAccessibilityPriorityLevel.high.rawValue]
         )
     }
 
@@ -391,7 +391,10 @@ final class Overlay {
         model.offerDuration = seconds
         model.offerFrozen = nil
         panel.takesKeys = true
-        nameShortcut = GlobalShortcut(keyCode: kVK_ANSI_N, modifiers: optionKey) { [weak self] in self?.startNaming() }
+        nameShortcut = GlobalShortcut(Shortcuts.shared[.name]) { [weak self] in
+            Shortcuts.shared.flash(.name)
+            self?.startNaming()
+        }
         show(.naming(count: model.newVoices.count))
         runCard(for: seconds)
         NSAccessibility.post(
@@ -888,7 +891,7 @@ private struct PillView: View {
         switch model.mode {
         case .idle:
             IconButton(
-                symbol: "mic.fill", label: String(localized: "Start dictation"), hint: String(localized: "Hold fn to dictate, or click for hands-free"),
+                symbol: "mic.fill", label: String(localized: "Start dictation"), hint: String(localized: "Hold \(Shortcuts.shared.text(.dictate)) to dictate, or click for hands-free"),
                 highlighted: !model.overNote, tint: .white, lit: lit, action: model.onMicrophone
             )
         case .listening(let handsFree, let note, _):
@@ -914,7 +917,7 @@ private struct PillView: View {
         case .idle:
             if model.hovering {
                 IconButton(
-                    symbol: "record.circle", label: String(localized: "Start Notetaker"), hint: "Option-M",
+                    symbol: "record.circle", label: String(localized: "Start Notetaker"), hint: Shortcuts.shared.text(.note),
                     highlighted: model.overNote, round: true, tint: .white, lit: lit, action: model.onNote
                 )
             } else {
@@ -1404,7 +1407,7 @@ private struct NamingCard: View {
                 NameField(
                     name: name(of: voice.id), active: model.naming == voice.id,
                     // The way in without the mouse, on the first field until the card has the keyboard.
-                    key: model.writingNames || voice.id != model.newVoices.first?.id ? nil : "⌥N"
+                    key: model.writingNames || voice.id != model.newVoices.first?.id ? nil : Shortcuts.shared.text(.name)
                 )
                 .focused($field, equals: voice.id)
                 .accessibilityLabel(String(localized: "Name of voice \(voice.id)"))
@@ -1527,12 +1530,12 @@ private struct Offer: View {
             Button(action: take) {
                 HStack(spacing: 6) {
                     Text("Take notes")
-                    Text("⌥M").fontWeight(.heavy).foregroundStyle(.black.opacity(0.55))
+                    Text(verbatim: Shortcuts.shared.text(.note)).fontWeight(.heavy).foregroundStyle(.black.opacity(0.55))
                 }
                 .modifier(CardButton())
             }
             .buttonStyle(PillPress())
-            .accessibilityLabel(String(localized: "Take notes, Option M"))
+            .accessibilityLabel(String(localized: "Take notes, \(Shortcuts.shared.text(.note))"))
         }
     }
 }
@@ -1730,7 +1733,7 @@ private struct HoverHint: View {
     var body: some View {
         Group {
             if overNote {
-                line(String(localized: "Start Notetaker"), key: "⌥M")
+                line(String(localized: "Start Notetaker"), key: Shortcuts.shared.text(.note))
             } else {
                 line(hintKey == nil ? hint : String(localized: "Dictate"), key: hintKey)
             }

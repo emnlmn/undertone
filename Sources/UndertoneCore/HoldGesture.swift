@@ -1,17 +1,17 @@
 import Foundation
 
-/// What the fn key means, from its presses and releases. Pure: time comes in with each event.
+/// What the dictation key means (fn, or the one chosen in Settings), from its presses and releases. Pure: time comes in with each event.
 ///
-/// - Hold fn: dictation runs while it is held and is finished on release.
-/// - Double-tap fn: hands-free; dictation runs until fn is pressed again.
-/// - A click on the pill: hands-free, finished by another click or by fn.
-/// - A single short tap, another key while fn is held (fn used as a modifier), or Escape: the dictation is dropped.
+/// - Hold it: dictation runs while it is held and is finished on release.
+/// - Double-tap it: hands-free; dictation runs until it is pressed again.
+/// - A click on the pill: hands-free, finished by another click or by the key.
+/// - A single short tap, another key while it is held (used as a modifier), or Escape: the dictation is dropped.
 ///
 /// Recording starts on the first press, so the first word is never lost while the gesture is still being read.
 public struct HoldGesture: Sendable {
     public enum Event: Sendable, Equatable {
-        case fnDown(TimeInterval)
-        case fnUp(TimeInterval)
+        case press(TimeInterval)
+        case release(TimeInterval)
         /// Any other key or modifier while the gesture is open.
         case otherKey
         case escape
@@ -33,7 +33,7 @@ public struct HoldGesture: Sendable {
         /// A press shorter than `minHold`: recording goes on while a second tap may still come.
         case tapped(at: TimeInterval)
         case handsFree
-        /// fn was pressed to end hands-free; its release does nothing.
+        /// The key was pressed to end hands-free; its release does nothing.
         case releasing
     }
 
@@ -68,11 +68,11 @@ public struct HoldGesture: Sendable {
             phase = .idle
             return [.finish]
 
-        case (.idle, .fnDown(let t)):
+        case (.idle, .press(let t)):
             phase = .holding(since: t)
             return [.start]
 
-        case (.holding(let since), .fnUp(let t)):
+        case (.holding(let since), .release(let t)):
             if t - since >= minHold {
                 phase = .idle
                 return [.finish]
@@ -83,7 +83,7 @@ public struct HoldGesture: Sendable {
             phase = .idle
             return [.cancel]
 
-        case (.tapped(let at), .fnDown(let t)):
+        case (.tapped(let at), .press(let t)):
             if t - at <= doubleTapWindow {
                 phase = .handsFree
                 return []
@@ -98,14 +98,14 @@ public struct HoldGesture: Sendable {
             phase = .idle
             return [.cancel]
 
-        case (.handsFree, .fnDown):
+        case (.handsFree, .press):
             phase = .releasing
             return [.finish]
         case (.handsFree, .escape):
             phase = .idle
             return [.cancel]
 
-        case (.releasing, .fnUp):
+        case (.releasing, .release):
             phase = .idle
             return []
 

@@ -89,10 +89,10 @@ struct AddVoice: View {
         .animation(reduceMotion ? Style.fade : Style.shape, value: voice.print != nil)
         .onAppear {
             voice.prepare()
-            FnHold.shared.begin(voice, wants: { voice.phase == .waiting }, down: hold, up: { voice.release() })
+            KeyHold.shared.begin(voice, wants: { voice.phase == .waiting }, down: hold, up: { voice.release() })
         }
         .onDisappear {
-            FnHold.shared.end(voice)
+            KeyHold.shared.end(voice)
             voice.close()
         }
         .onChange(of: voice.print != nil) { _, drawn in
@@ -115,7 +115,7 @@ struct AddVoice: View {
     }
 
     private var guide: some View {
-        let ready = (String(localized: "Hold fn while they talk."), LocalizedStringKey("A few seconds are enough. Ask the person first."))
+        let ready = (String(localized: "Hold \(Shortcuts.shared.text(.dictate)) while they talk."), LocalizedStringKey("A few seconds are enough. Ask the person first."))
         return VStack(spacing: 0) {
             if voice.failed {
                 Title(String(localized: "The voiceprint couldn’t be drawn."))

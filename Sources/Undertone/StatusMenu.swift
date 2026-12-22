@@ -24,7 +24,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     /// As short as it can be: what is wrong, if anything; past notes and the note; the last dictation and the earlier ones;
-    /// the microphone; Settings; Quit. Dictation itself is fn, anywhere, and needs no item.
+    /// the microphone; Settings; Quit. Dictation itself is a key, anywhere, and needs no item.
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
 
@@ -38,8 +38,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         if menu.items.count > 0 { menu.addItem(.separator()) }
 
         let note = action(controller.isTakingNote ? String(localized: "Stop Note") : String(localized: "Start Note")) { [weak controller] in controller?.toggleNote() }
-        note.keyEquivalent = "m"
-        note.keyEquivalentModifierMask = .option
+        show(.note, beside: note)
         menu.addItem(note)
         if controller.hasNote {
             let title = controller.isTakingNote ? String(localized: "Show Note") : String(localized: "Show Last Note")
@@ -50,8 +49,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         let dictations = Array(controller.history.entries.prefix(20))
         let paste = action(String(localized: "Paste Last Dictation")) { [weak controller] in controller?.pasteLastDictation() }
-        paste.keyEquivalent = "v"
-        paste.keyEquivalentModifierMask = .option
+        show(.paste, beside: paste)
         paste.isEnabled = !dictations.isEmpty
         menu.addItem(paste)
         let last = action(String(localized: "Copy Last Dictation")) { if let text = dictations.first?.text { Inserter.copy(text) } }
@@ -80,6 +78,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
         menu.addItem(.separator())
         menu.addItem(action(String(localized: "Quit Undertone"), key: "q") { NSApp.terminate(nil) })
+    }
+
+    private func show(_ shortcut: Shortcuts.Action, beside item: NSMenuItem) {
+        item.keyEquivalent = KeyName.equivalent(Shortcuts.shared[shortcut])
+        item.keyEquivalentModifierMask = Shortcuts.shared[shortcut].modifiers.appKit
     }
 
     private func notesMenu() -> NSMenu {

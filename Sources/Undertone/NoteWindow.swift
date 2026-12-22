@@ -147,7 +147,7 @@ private struct NoteView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.red)
-                .help("End the note and save it (⌥M)")
+                .help("End the note and save it (\(Shortcuts.shared.text(.note)))")
             }
         } else {
             if model.canResume {

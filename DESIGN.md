@@ -113,7 +113,7 @@ inside a window has a shadow.
   words: until then the sentence goes on with the one speaking, so the text is never held back.
 - **Slides in the note's toolbar:** one plain button with two states, like a card's switch: off an empty frame and the
   word in grey, on the frame full and the word in `on` green. No switch inside a button, no green fill.
-- **Settings (paper, 840 × 660):** four pages beside a list of 15, 42 tall, whose light slides to the one open; no Save, a
+- **Settings (paper, 840 × 660):** five pages beside a list of 15, 42 tall, whose light slides to the one open; no Save, a
   change is made as it is chosen. Title 28, section 17, row 14 with a `dim` line of 13 where the name is not enough. Every
   section has a name and is held together by space alone: 20 inside it, 44 between two, never boxes or hairlines. A switch
   is 42 × 24: off an outline, on a full `on` track with the knob cut out in `paper`; only the switch takes the click, and
@@ -124,6 +124,12 @@ inside a window has a shadow.
   one soft shadow; the others make room, the trackpad ticks at each place, and the light already shows who would win. Under
   Reduce Motion nothing scales or travels far, only fades. What cannot hear is dim, never red or green. A microphone that
   comes sends one ring out of its symbol.
+- **Shortcuts (Settings, Shortcuts):** one row for each action, 64 tall, 4 apart, with its keys at the end, drawn as keys: a flat face
+  on its own thickness, 3 deep. This page is the one place, with the welcome's list, where keys are drawn and not only named. They
+  are the real ones: pressed on the keyboard, the face goes down and turns `light`. A click lights the row with the warm light,
+  which slides to another row if that one is clicked; an empty key breathes until one is pressed, and the keys held are shown
+  as they go down. One that cannot be used shakes once, says why in the row's own line, never in red, and the row goes on
+  listening. Esc, a click elsewhere or another window give up. Under Reduce Motion nothing shakes or breathes.
 - **Voiceprint, a body:** a person's voice is a solid form that its own 192 numbers push out and dig in: the same voice, the same
   form. It is engraved in `light` with fine threads, rings round its first pole: thick where the light falls from the upper left,
   almost gone in the shade, as on a banknote. The weight of the line does the shading: no gradient, no glass, no second colour.

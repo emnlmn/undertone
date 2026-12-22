@@ -74,7 +74,7 @@ the text on them is searchable. Off by default.
 ### Who said what
 
 Turn on **Settings › Voices › In Notes** and *Them* is divided into the people in the call, up to 8, a few seconds after they
-speak. Click a voice in the note to say who it is, or record one ahead in **Settings › Voices › Add a Voice**: Undertone knows it in the next calls, from its voiceprint, never from kept
+speak. So is the microphone, when more than one person is in the room with you: alone you are always *You*. Click a voice in the note to say who it is, or record one ahead in **Settings › Voices › Add a Voice**: Undertone knows it in the next calls, from its voiceprint, never from kept
 sound. On two recorded meetings of four people, 99% of the words went to the right person. Off by default.
 
 ### Automatic call detection
@@ -137,6 +137,8 @@ downloads. The voiceprint is saved on this Mac only, and only if you give it a n
 | **Esc** | Drop the dictation (Undo for 5 seconds) |
 | **⌥V** | Paste your last dictation again |
 | **⌥M** | Start or stop meeting notes |
+
+Change any of these but Esc in **Settings → Shortcuts**: click one, then press the keys you want.
 
 ### Permissions
 
