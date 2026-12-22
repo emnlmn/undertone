@@ -91,18 +91,21 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         return list
     }
 
+    /// The connected ones in the owner's order, checked the one in use; a click puts one first. Then the whole list, in Settings.
     private func microphoneMenu() -> NSMenu {
         let list = NSMenu()
-        let automatic = action(String(localized: "Automatic") + (Microphones.current().map { " (\($0.name))" } ?? "")) { Microphones.chosenUID = nil }
-        automatic.state = Microphones.chosenUID == nil ? .on : .off
-        list.addItem(automatic)
-        list.addItem(.separator())
-        for input in Microphones.inputs() {
-            let uid = input.device.uid
-            let row = action(input.name) { Microphones.chosenUID = uid }
-            row.state = Microphones.chosenUID == uid ? .on : .off
+        let order = MicrophoneOrder.shared
+        let current = order.current()?.device.uid
+        for microphone in order.priority.microphones where order.connected.contains(microphone.uid) {
+            let closed = microphone.kind == .builtIn && order.lidClosed
+            let title = closed ? String(localized: "\(microphone.name) (lid closed)") : microphone.name
+            let row = action(title) { order.move(microphone.uid, to: 0) }
+            row.state = current == microphone.uid ? .on : .off
+            if closed { row.action = nil }
             list.addItem(row)
         }
+        list.addItem(.separator())
+        list.addItem(action(String(localized: "Microphone Priority…")) { [weak controller] in controller?.showSettings(.microphones) })
         return list
     }
 

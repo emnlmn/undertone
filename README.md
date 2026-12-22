@@ -35,6 +35,7 @@ Hold **fn**, speak, release. The text is typed where your cursor is: Mail, Slack
 - Punctuation and capitals are added for you.
 - 25 languages, detected automatically. You can switch language between sentences.
 - Fillers ("uh", "ehm") and repeated words are removed.
+- Put your microphones in order once: the first one connected is used.
 - A custom vocabulary keeps names and product terms spelled right.
 - Every dictation is kept in a history in the menu.
 
@@ -176,7 +177,7 @@ The binary takes a few flags for checking things without the full app:
 |---|---|
 | `--transcribe <audio file>` | Loads the model, prints the text of the file, exits |
 | `--voices <audio file> [earlier file]` | Prints the file as a dictation with Tell Voices Apart writes it, and the time it takes; names the voices of the earlier file for that run |
-| `--microphones` | Lists the inputs and the one a dictation would use |
+| `--microphones` | Lists the microphones in your order and the one a dictation would use |
 | `--preview <state>` | Holds the island in one state: `hold`, `handsfree`, `writing`, `done`, `note`, `offer`… |
 | `--onboarding <step> [model state]` | Opens the welcome at one step: `welcome`, `permissions`, `try`, `polish`, `done` |
 | `--onboarding tour` | Plays the whole welcome on its own in 18 s, with pretend permissions: the README's recording |

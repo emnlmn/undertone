@@ -110,12 +110,18 @@ inside a window has a shadow.
   while it is at the end; scrolled back, a floating "New text" button takes it there.
 - **Slides in the note's toolbar:** one plain button with two states, like a card's switch: off an empty frame and the
   word in grey, on the frame full and the word in `on` green. No switch inside a button, no green fill.
-- **Settings (paper, 840 × 660):** three pages beside a list of 15, 42 tall, whose light slides to the one open; no Save, a
+- **Settings (paper, 840 × 660):** four pages beside a list of 15, 42 tall, whose light slides to the one open; no Save, a
   change is made as it is chosen. Title 28, section 17, row 14 with a `dim` line of 13 where the name is not enough. Every
   section has a name and is held together by space alone: 20 inside it, 44 between two, never boxes or hairlines. A switch
   is 42 × 24: off an outline, on a full `on` track with the knob cut out in `paper`; only the switch takes the click, and
   the row never lights. Lists and buttons are `light` at 0.17 with `light` words, full `light` with black words under the
   pointer. Names are changed in place.
+- **Microphone priority (Settings, Microphones):** one list, best first, connected or not: 56 tall rows 4 apart, 12 round,
+  with the place in the list, the symbol of the kind, the name and one line of state. The one in use has the warm light of
+  the chosen page, which slides to whoever takes over. A row is dragged from anywhere on it: it lifts, solid, at 1.02 with the
+  one soft shadow; the others make room, the trackpad ticks at each place, and the light already shows who would win. Under
+  Reduce Motion nothing scales or travels far, only fades. What cannot hear is dim, never red or green. A microphone that
+  comes sends one ring out of its symbol.
 - **Voiceprint (Settings, Voices):** a person's print as 12 rings in `light`, fainter outwards, drawn from its own 192
   numbers: the same voice, the same figure. It draws itself once from the middle; under the pointer a wave leaves the centre
   and crosses the rings, as a voice does. Still otherwise. Three to a row, 128 wide, with only the name under it: no box

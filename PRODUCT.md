@@ -30,7 +30,7 @@ Wispr Flow and Superwhisper are the reference products. Undertone's difference i
 
 - Hold fn to dictate; double-tap fn or click the pill for hands-free; Esc, ✕ or a lone tap cancels, with Undo for 5 s.
 - Notetaker on ⌥M: notes as Markdown files in `~/Library/Application Support/Undertone/Notes`.
-- Vocabulary file of names the model favours; history of every dictation; microphone choice (Automatic avoids the built-in microphone with the lid closed).
+- Vocabulary file of names the model favours; history of every dictation; microphone priority (an ordered list; the first one connected is used, never the built-in one with the lid closed).
 - 25 European languages; punctuation and capitals from the model.
 - Undecided: text cleanup with a local LLM; a settings window; distribution (notarization, updates).
 

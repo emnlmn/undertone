@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Microphone priority.** Put your microphones in order in Settings, under Microphones, and Undertone uses the first one connected. It takes the place of Automatic and of the single choice.
+
 ## 0.4.3 · December 18, 2026
 
 - **Text Preview.** While you dictate, what you say appears above the cursor, so you can see it is understood before it is typed. You can turn it off in Settings, under Dictation.
