@@ -43,17 +43,29 @@ header a:hover, header button:hover { color: #fff; }
 #note { min-height: 3em; margin-top: 14px; max-width: 32em; text-align: center; font-size: 14px; color: var(--dim); }
 
 #dictate { background: var(--light); color: #0b0b0a; padding: 0 var(--side) clamp(72px, 9vw, 130px); }
-.island { width: 172px; height: 44px; margin: 0 auto; border-radius: 0 0 16px 16px; background: var(--paper); color: #fff; display: flex; align-items: center; justify-content: center; gap: 9px; font-size: 15px; font-weight: 500; }
-.bars { display: flex; align-items: center; gap: 3px; height: 20px; }
-.bars i { width: 3px; height: 100%; border-radius: 2px; background: #fff; transform: scaleY(.2); }
-#dictate[data-on] .bars i { animation: talk .7s ease-in-out infinite alternate; }
-#dictate:not([data-on]) .bars, #dictate[data-on] .done { display: none; }
-.bars i:nth-child(2) { animation-delay: -.5s !important; } .bars i:nth-child(3) { animation-delay: -.2s !important; }
-.bars i:nth-child(4) { animation-delay: -.62s !important; } .bars i:nth-child(5) { animation-delay: -.35s !important; }
-@keyframes talk { to { transform: scaleY(1); } }
-.typed { margin: clamp(56px, 8vw, 110px) auto 0; max-width: 1080px; min-height: 3.3em; font: 600 clamp(34px, 4.7vw, 66px)/1.08 -apple-system, "SF Pro Display", Inter, system-ui, sans-serif; letter-spacing: -.035em; text-align: center; text-wrap: balance; white-space: pre-line; }
-.typed::after { content: ""; display: inline-block; width: .06em; height: .92em; margin-left: .06em; vertical-align: -.1em; background: #0b0b0a; }
-#dictate[data-on] .typed::after { opacity: 0; }
+.island { position: relative; width: 172px; height: 44px; margin: 0 auto; border-radius: 0 0 16px 16px; background: var(--paper); color: #fff; font-size: 15px; font-weight: 500; }
+.island span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 14px; transition: opacity .18s ease-out, filter .18s ease-out; }
+.typed { position: relative; width: fit-content; max-width: 100%; margin: clamp(112px, 10vw, 148px) auto 0; font-size: clamp(34px, 4.7vw, 66px); line-height: 1.08; text-align: left; }
+.typed [data-t] { white-space: pre-line; transition: opacity .12s ease-out; }
+.caret { display: inline-block; width: .06em; height: .92em; margin-left: .06em; vertical-align: -.1em; background: #0b0b0a; }
+.caret.start { position: absolute; left: -.06em; top: .1em; margin: 0; opacity: 0; }
+/* The app's line over the caret: closed sentences white, the one still being spoken dim. */
+.draft { position: absolute; left: -17px; bottom: calc(100% + 8px); overflow: hidden; border-radius: 19px; background: var(--paper); box-shadow: 0 8px 24px rgba(0, 0, 0, .26); transform-origin: 17px 100%; opacity: 0; transition: width .3s cubic-bezier(.2, .9, .3, 1), height .3s cubic-bezier(.2, .9, .3, 1), opacity .15s ease-out; }
+.draft p { width: max-content; max-width: min(620px, 100vw - 2 * var(--side)); padding: 10px 17px 11px; font: 400 19px/1.35 -apple-system, "SF Pro Text", Inter, system-ui, sans-serif; letter-spacing: -.01em; color: var(--dim); text-wrap: wrap; }
+.draft i { font-style: normal; transition: color .25s ease-out; animation: heard .22s ease-out; }
+.draft i.closed { color: #fff; }
+@keyframes heard { from { opacity: 0; filter: blur(4px); } }
+@keyframes land { to { opacity: 0; filter: blur(3px); transform: translateY(14px) scale(.35); } }
+@keyframes blink { 50% { opacity: 0; } }
+#fn { display: block; width: 72px; height: 60px; margin: clamp(36px, 4vw, 56px) auto 0; border-radius: 13px; background: #fff; color: #0b0b0a; font-size: 19px; font-weight: 500; box-shadow: 0 5px 0 #bdbab1, 0 9px 18px rgba(0, 0, 0, .14); transition: transform .12s ease-out, box-shadow .12s ease-out, background .12s ease-out, color .12s ease-out; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#dictate[data-at=listening] #fn { transform: translateY(5px); background: var(--paper); color: #fff; box-shadow: 0 0 0 #bdbab1, 0 1px 2px rgba(0, 0, 0, .2); }
+#dictate:not([data-at]) .hears, #dictate[data-at=done] .hears, #dictate:is([data-at=empty], [data-at=listening], [data-at=reading]) .done { opacity: 0; filter: blur(4px); }
+#dictate:is([data-at=empty], [data-at=listening], [data-at=reading]) .typed :is([data-t], .end) { opacity: 0; }
+#dictate:is([data-at=empty], [data-at=listening], [data-at=reading]) .start { opacity: 1; }
+#dictate[data-at=empty] .start, #dictate[data-at=done] .end { animation: blink 1.1s steps(1) infinite; }
+#dictate:is([data-at=listening], [data-at=reading]) .draft.on { opacity: 1; }
+#dictate[data-at=done] .draft.on { opacity: 1; animation: land .2s ease-in forwards; }
 .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px clamp(24px, 4vw, 64px); max-width: 1080px; margin: clamp(48px, 6vw, 88px) auto 0; }
 .three strong { display: block; font-size: 20px; letter-spacing: -.015em; }
 .three span { color: rgba(0, 0, 0, .68); }
@@ -68,21 +80,39 @@ header a:hover, header button:hover { color: #fff; }
 #talk span { font-size: 19px; line-height: 1.4; color: var(--dim); transition: color .3s ease-out; }
 #talk li[data-on] span { color: #fff; }
 
-#notes { background: var(--light); color: #0b0b0a; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: clamp(40px, 7vw, 110px); align-items: center; padding: clamp(72px, 9vw, 140px) var(--side); }
-#notes .words { display: flex; flex-direction: column; gap: 22px; }
-#notes .words p { max-width: 30em; font-size: 18px; color: rgba(0, 0, 0, .68); }
-#page { margin: 0; padding: clamp(22px, 2.6vw, 38px); border-radius: 16px; background: #fff; display: grid; gap: 20px; box-shadow: 0 6px 16px rgba(0, 0, 0, .12); }
+#notes { background: var(--light); color: #0b0b0a; padding: clamp(72px, 9vw, 140px) var(--side); }
+#notes .words { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 20px clamp(32px, 5vw, 80px); align-items: end; }
+#notes .words p { max-width: 32em; font-size: 17px; color: rgba(0, 0, 0, .68); }
+#notes .words p + p { margin-top: 12px; }
+.scene { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 6fr); gap: clamp(20px, 2.4vw, 36px); margin-top: clamp(40px, 4.5vw, 64px); }
+#call { padding: clamp(14px, 1.4vw, 20px); border-radius: 16px; background: var(--paper); color: #fff; display: grid; grid-template-rows: auto 1fr; gap: clamp(12px, 1.2vw, 18px); }
+.where { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; }
+.where span { margin-left: auto; font-weight: 400; color: var(--dim); }
+.room { display: grid; grid-template-columns: minmax(0, 1fr) clamp(84px, 9vw, 124px); gap: 12px; align-items: center; }
+#shared { position: relative; aspect-ratio: 16 / 10; border-radius: 8px; }
+#shared .slide { position: absolute; inset: 0; transition: opacity .3s ease-out; }
+#shared::after { content: ""; position: absolute; inset: -5px; border: 2px solid #fff; border-radius: 12px; opacity: 0; }
+#shared.saved::after { animation: saved .75s ease-out; }
+@keyframes saved { 0% { opacity: 0; inset: -14px; } 30%, 60% { opacity: 1; inset: -5px; } 100% { opacity: 0; } }
+.tiles { display: grid; gap: 10px; }
+.tiles div { aspect-ratio: 4 / 3; border-radius: 8px; background: #1b1b1a; display: grid; place-content: center; justify-items: center; gap: 5px; font-size: 12px; color: var(--dim); transition: box-shadow .2s ease-out, color .2s ease-out; }
+.tiles b { width: 34px; height: 34px; border-radius: 50%; background: #343432; color: #fff; display: grid; place-items: center; font-size: 14px; font-weight: 600; }
+.tiles .talks { box-shadow: 0 0 0 2px var(--light); color: #fff; }
+#page { margin: 0; padding: clamp(20px, 2vw, 30px); border-radius: 16px; background: #fff; display: grid; grid-template-rows: auto 1fr; gap: 20px; box-shadow: 0 6px 16px rgba(0, 0, 0, .12); }
 #page figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; font-size: 15px; color: rgba(0, 0, 0, .62); }
 #page figcaption b { color: #0b0b0a; }
+.lines { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.lines > div { display: grid; gap: 16px; }
 #page p b { display: block; font-size: 14px; }
-#page p span { font-size: 18px; line-height: 1.4; }
-.slides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.slide { aspect-ratio: 16 / 10; padding: 7%; border-radius: 8px; background: var(--light); display: flex; flex-direction: column; gap: 8%; }
-.slide.dark { background: var(--paper); color: #fff; }
-.slide strong { font-size: clamp(13px, 1.2vw, 17px); line-height: 1.2; letter-spacing: -.01em; }
-.slide u { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .4); }
+#page p span { font-size: 17px; line-height: 1.4; }
+#page .slide { transform-origin: 0 0; }
+#page [data-wait] { opacity: 0; }
+.slide { container-type: inline-size; aspect-ratio: 16 / 10; padding: 7%; border-radius: 8px; background: var(--light); color: #0b0b0a; display: flex; flex-direction: column; gap: 8%; }
+.slide.dark { background: #252523; color: #fff; }
+.slide strong { font-size: 6.2cqw; line-height: 1.2; letter-spacing: -.01em; }
+.slide u { height: 2.4cqw; border-radius: 2cqw; background: rgba(255, 255, 255, .4); }
 .chart { flex: 1; display: flex; align-items: flex-end; gap: 7%; }
-.chart i { flex: 1; border-radius: 3px 3px 0 0; background: #0b0b0a; }
+.chart i { flex: 1; border-radius: 1cqw 1cqw 0 0; background: #0b0b0a; }
 
 #all { padding: clamp(80px, 10vw, 150px) var(--side) clamp(40px, 5vw, 70px); }
 .lists { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 56px clamp(40px, 7vw, 110px); margin-top: clamp(40px, 5vw, 72px); }
@@ -99,12 +129,15 @@ footer span { margin-right: auto; }
 
 @media (max-width: 820px) {
   #voice { grid-template-columns: minmax(0, 1fr); padding-top: 100px; gap: 8px; min-height: 0; }
-  #calls, #notes, .lists, .three { grid-template-columns: minmax(0, 1fr); }
+  #calls, #notes .words, .scene, .lists, .three { grid-template-columns: minmax(0, 1fr); }
   #talk li { grid-template-columns: 80px minmax(0, 1fr); gap: 14px; }
   #talk canvas { width: 80px; height: 80px; }
   #talk span { font-size: 17px; }
+  .draft p { font-size: 16px; }
+  .room { grid-template-columns: minmax(0, 1fr); }
+  .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .bars i { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .draft, .draft i, .caret, #fn, .island span, .typed [data-t] { animation: none !important; transition: none !important; } #dictate[data-at=done] .draft.on { opacity: 0; } }
 </style>
 </head>
 <body>
@@ -132,9 +165,10 @@ footer span { margin-right: auto; }
 </section>
 
 <section id="dictate">
-  <div class="island" aria-hidden="true"><span class="bars"><i></i><i></i><i></i><i></i><i></i></span><span class="done" data-t="count">✓ 11 words</span></div>
-  <h2 class="typed" id="typed" data-t="typed">Hold fn, speak, let go.
-Your text appears at your cursor.</h2>
+  <div class="island" aria-hidden="true"><span class="hears"><svg width="12" height="18" viewBox="0 0 12 18" fill="none" stroke="#fff" stroke-width="1.600" stroke-linecap="round"><rect x="3.500" y="1" width="5" height="9.500" rx="2.500" fill="#fff" stroke="none"/><path d="M1 8.500a5 5 0 0 0 10 0M6 13.500V17"/></svg><canvas id="bars" style="width:94px;height:20px"></canvas></span><span class="done" data-t="count">✓ 11 words</span></div>
+  <h2 class="typed"><span id="typed" data-t="typed">Hold fn, speak, let go.
+Your text appears at your cursor.</span><span class="caret end" aria-hidden="true"></span><span class="caret start" aria-hidden="true"></span><span class="draft" id="draft" aria-hidden="true"></span></h2>
+  <button type="button" id="fn"><span aria-hidden="true">fn</span><span class="sr" data-t="again">Play the dictation again</span></button>
   <div class="three">
     <p><strong data-t="a1">Ready in 0.2 seconds</strong><span data-t="a2">From key release to text, measured on an M1 Max.</span></p>
     <p><strong data-t="b1">25 languages</strong><span data-t="b2">Detected automatically. You can switch languages between sentences.</span></p>
@@ -158,19 +192,31 @@ Your text appears at your cursor.</h2>
 <section id="notes">
   <div class="words">
     <h2 data-t="notes">What they share, saved in your notes</h2>
-    <p data-t="notes1">When someone shares their screen on a call, Undertone saves an image of each slide the moment it’s shown. The text on it is searchable, and participants’ faces are never captured.</p>
-    <p data-t="notes2">Each note is a Markdown file on your Mac, ready for Obsidian, Notion or your own AI.</p>
-  </div>
-  <figure id="page" aria-label="A note from a call, with a shared slide in it">
-    <figcaption><b data-t="n0">Quarterly review</b><span data-t="n00">32 minutes, 3 voices, 2 slides</span></figcaption>
-    <p><b>Sara</b><span data-t="n1">Here’s how the second quarter went.</span></p>
-    <div class="slides" aria-hidden="true">
-      <div class="slide"><strong data-t="n2">Second quarter</strong><div class="chart"><i style="height: 38%"></i><i style="height: 52%"></i><i style="height: 47%"></i><i style="height: 71%"></i><i style="height: 88%"></i></div></div>
-      <div class="slide dark"><strong data-t="n3">Next steps</strong><u style="width: 82%"></u><u style="width: 64%"></u><u style="width: 73%"></u></div>
+    <div>
+      <p data-t="notes1">When someone shares their screen on a call, Undertone saves an image of each slide the moment it’s shown. The text on it is searchable, and participants’ faces are never captured.</p>
+      <p data-t="notes2">Each note is a Markdown file on your Mac, ready for Obsidian, Notion or your own AI.</p>
     </div>
-    <p><b>Marco</b><span data-t="n4">Good, the last month was the best.</span></p>
-    <p><b data-t="you">You</b><span data-t="n5">Let’s write to the team today.</span></p>
-  </figure>
+  </div>
+  <div class="scene">
+    <div id="call" aria-hidden="true">
+      <div class="where"><svg width="20" height="20" viewBox="0 0 24 24" fill="#00897B"><path d="M5.53 2.13 0 7.75h5.53zm.398 0v5.62h7.608v3.65l5.47-4.45c-.014-1.22.031-2.25-.025-3.46-.148-1.09-1.287-1.47-2.236-1.36zM23.1 4.32c-.802.295-1.358.995-2.047 1.49-2.506 2.05-4.982 4.12-7.468 6.19 3.025 2.59 6.04 5.18 9.065 7.76 1.218.671 1.428-.814 1.328-1.64v-13a.828.828 0 0 0-.877-.825zM.038 8.15v7.7h5.53v-7.7zm13.577 8.1H6.008v5.62c3.864-.006 7.737.011 11.58-.009 1.02-.07 1.618-1.12 1.468-2.07v-2.51l-5.47-4.68v3.65zm-13.577 0c.02 1.44-.041 2.88.033 4.31.162.948 1.158 1.43 2.047 1.31h3.464v-5.62z"/></svg>Google Meet<span data-t="n0">Quarterly review</span></div>
+      <div class="room">
+        <div id="shared"><div class="slide"><strong data-t="n2">Second quarter</strong><div class="chart"><i style="height: 38%"></i><i style="height: 52%"></i><i style="height: 47%"></i><i style="height: 71%"></i><i style="height: 88%"></i></div></div><div class="slide dark"><strong data-t="n3">Next steps</strong><u style="width: 82%"></u><u style="width: 64%"></u><u style="width: 73%"></u></div></div>
+        <div class="tiles"><div><b>S</b>Sara</div><div><b>M</b>Marco</div><div><b data-t="me">Y</b><span data-t="you">You</span></div></div>
+      </div>
+    </div>
+    <figure id="page" aria-label="A note from a call, with the shared slides beside the words">
+      <figcaption><b data-t="n0">Quarterly review</b><span class="sum" data-t="n00">32 minutes, 3 voices, 2 slides</span></figcaption>
+      <div class="lines">
+        <div>
+          <p><b>Sara</b><span data-t="n1">Here’s how the second quarter went.</span></p>
+          <p><b>Marco</b><span data-t="n4">Good, the last month was the best.</span></p>
+          <p><b data-t="you">You</b><span data-t="n5">Let’s write to the team today.</span></p>
+        </div>
+        <div aria-hidden="true"><div class="slide"><strong data-t="n2">Second quarter</strong><div class="chart"><i style="height: 38%"></i><i style="height: 52%"></i><i style="height: 47%"></i><i style="height: 71%"></i><i style="height: 88%"></i></div></div><div class="slide dark"><strong data-t="n3">Next steps</strong><u style="width: 82%"></u><u style="width: 64%"></u><u style="width: 73%"></u></div></div>
+      </div>
+    </figure>
+  </div>
 </section>
 
 <section id="all">
@@ -207,7 +253,7 @@ Your text appears at your cursor.</h2>
 </section>
 </main>
 
-<footer><span data-t="license">MIT license</span><a href="https://github.com/emnlmn/undertone">GitHub</a><a href="https://github.com/emnlmn/undertone/releases" data-t="releases">Releases</a></footer>
+<footer><span><span data-t="license">MIT license</span>. <span data-t="mark">Google Meet is a trademark of Google LLC.</span></span><a href="https://github.com/emnlmn/undertone">GitHub</a><a href="https://github.com/emnlmn/undertone/releases" data-t="releases">Releases</a></footer>
 
 <script>
 {
@@ -215,16 +261,17 @@ const $ = (s) => document.querySelector(s), still = matchMedia('(prefers-reduced
 
 // ---- The words. English is in the page; what a script says is here in both languages.
 const said = {
-  en: { listening: 'Listening', ready: 'Now hold and speak.', more: 'Hold a little longer and keep talking.', done: 'This is a sketch of how your voice sounds. In the app, it comes from your voiceprint.', none: 'Didn’t catch that. Hold the button while you speak.', no: 'Without a mic, here’s a made-up voice.' },
-  it: { listening: 'Ti ascolto', ready: 'Ora tieni premuto e parla.', more: 'Tieni premuto ancora un po’ e continua a parlare.', done: 'È uno schizzo creato dal suono della tua voce. Nell’app nasce dalla tua impronta vocale.', none: 'Non ho sentito niente. Tieni premuto mentre parli.', no: 'Niente microfono: ecco una voce inventata.' },
+  en: { listening: 'Listening', allow: 'Allow the microphone, then speak.', ready: 'Speak now. It stops by itself.', more: 'Try again and talk a little longer.', done: 'This is a sketch of how your voice sounds. In the app, it comes from your voiceprint.', none: 'Didn’t catch that. Try again.', no: 'Without a mic, here’s a made-up voice.' },
+  it: { listening: 'Ti ascolto', allow: 'Consenti il microfono, poi parla.', ready: 'Ora parla, si ferma da solo.', more: 'Riprova e parla un po’ più a lungo.', done: 'È uno schizzo creato dal suono della tua voce. Nell’app nasce dalla tua impronta vocale.', none: 'Non ho sentito niente. Riprova.', no: 'Niente microfono: ecco una voce inventata.' },
 };
 const it = {
   title: 'La voce prende corpo', lead: 'Undertone scrive quello che dici in qualsiasi app e prende appunti in chiamata: chi ha detto cosa e le slide condivise. Resta tutto sul tuo Mac.', features: 'Funzioni', download: 'Scarica per Mac',
   hold: 'Tieni premuto e parla', note: 'Scopri che forma ha la tua. L’audio resta in questa pagina e non viene registrato.', count: '✓ 13 parole',
   typed: 'Tieni premuto fn, parla e lascia.\nIl testo compare dove hai il cursore.',
+  again: 'Rivedi la dettatura',
   a1: 'Compare in 0,2 secondi', a2: 'Da quando lasci il tasto a quando vedi il testo. Misurato su un M1 Max.', b1: '25 lingue', b2: 'Le riconosce in automatico. Cambi lingua tra una frase e l’altra.', c1: 'In ogni app', c2: 'Mail, Slack, il terminale, la chat con un’AI. Ovunque si possa scrivere.',
   calls: 'Sa chi ha detto cosa', calls1: 'Undertone prende appunti durante le chiamate, senza bot tra i partecipanti. Distingue le voci: se dai loro un nome, la volta dopo le riconosce.', calls2: 'Qui ogni forma rappresenta una voce. Nell’app nasce dai 192 numeri dell’impronta vocale: stessa voce, stessa forma.',
-  you: 'Tu', s1: 'Spostiamo la revisione a giovedì?', s2: 'Giovedì va bene, ma dopo le tre.', s3: 'Allora vi mando i numeri il giorno prima.',
+  you: 'Tu', me: 'T', mark: 'Google Meet è un marchio di Google LLC.', s1: 'Spostiamo la revisione a giovedì?', s2: 'Giovedì va bene, ma dopo le tre.', s3: 'Allora vi mando i numeri il giorno prima.',
   notes: 'Quello che condividono resta nelle tue note', notes1: 'Quando qualcuno condivide lo schermo in chiamata, Undertone salva un’immagine di ogni slide appena viene mostrata. Puoi cercare anche nel testo delle slide e i volti dei partecipanti non vengono mai inclusi.', notes2: 'Ogni nota è un file Markdown sul tuo Mac, pronto per Obsidian, Notion o la tua AI.',
   n0: 'Revisione trimestrale', n00: '32 minuti, 3 voci, 2 slide', n1: 'Qui vedete com’è andato il secondo trimestre.', n2: 'Secondo trimestre', n3: 'Prossimi passi', n4: 'Bene, l’ultimo mese è stato il migliore.', n5: 'Scriviamo oggi stesso al team.',
   all: 'Tutto quello che fa', d0: 'Quando detti', d1: 'A mani libere', d1b: 'Premi fn due volte e parla pure. Premilo di nuovo per finire.', d2: 'Testo pulito', d2b: 'Mette punteggiatura e maiuscole, toglie gli “ehm” e le ripetizioni.', d3: 'Revisione smart', d3b: '“Alle cinque, anzi, alle sei” diventa “alle sei”, e un elenco detto a voce diventa una lista. Serve Apple Intelligence.', d4: 'Vocabolario', d4b: 'Nomi e termini tecnici, scritti come vuoi tu.', d5: 'Cronologia', d5b: 'Ogni dettatura resta sul tuo Mac: la ritrovi e la copi.',
@@ -307,8 +354,10 @@ void main() {
 const mic = { on: false, level: 0, heard: 0 };
 const bands = { sum: new Float64Array(SIZE), count: 0 };
 const open = async () => {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false } });
-  const context = new AudioContext(), analyser = context.createAnalyser(); analyser.fftSize = 4096; analyser.smoothingTimeConstant = .4;
+  // Made while the press still counts as one: after the browser's question it could be refused.
+  const context = new AudioContext(); let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false } }); } catch (e) { context.close(); throw e; }
+  const analyser = context.createAnalyser(); analyser.fftSize = 4096; analyser.smoothingTimeConstant = .4;
   context.createMediaStreamSource(stream).connect(analyser); await context.resume();
   Object.assign(mic, { stream, context, analyser, wave: new Float32Array(analyser.fftSize), tones: new Float32Array(analyser.frequencyBinCount) });
 };
@@ -336,7 +385,8 @@ const frame = (ms) => {
   waiting = 0; const now = ms / 1000, dt = Math.min(.05, now - last), calm = still.matches; last = now;
   const ease = (from, to, over) => (calm ? to : from + (to - from) * (1 - Math.exp(-dt / over)));
   if (held && !pretending) { hear(dt); figure.part = Math.min(1, mic.heard / GOAL); }
-  if (pretending) { mic.heard += dt; figure.part = Math.min(1, mic.heard / GOAL); if (!held && figure.part >= 1) pretending = false; }
+  if (pretending) { mic.heard += dt; figure.part = Math.min(1, mic.heard / GOAL); }
+  if (free && (mic.heard >= GOAL || ms - began > 15000)) finish();
   const sound = pretending ? chatter(now) : held ? mic.level : 0;
   figure.form = ease(figure.form, figure.part, .4); figure.level = ease(figure.level, calm ? 0 : sound, .09);
   figure.light = ease(figure.light, held ? 1 : .5 + .5 * figure.part, .2);
@@ -348,27 +398,33 @@ const frame = (ms) => {
 let waiting = 0; const wake = () => { waiting ||= requestAnimationFrame(frame); };
 
 const label = () => { hold.setAttribute('aria-pressed', held); hold.textContent = held ? said[lang].listening : (lang === 'it' ? it : en).hold; };
-let asking = false, refused = false;
+// Held, it listens until the button is let go. Tapped, or let go to answer the browser's question about the microphone, it
+// listens by itself until the voice has its shape, so nobody has to press again (a page opened from the disk is asked every time).
+let asking = false, pressed = false, free = false, began = 0;
+const start = (made) => {
+  held = true; free = !pressed; pretending = made; began = performance.now(); mic.heard = 0; bands.sum.fill(0); bands.count = 0; figure.part = 0;
+  if (made) target = madeUp(Math.random() * 1e5 | 0);
+  if (made || free) tell(made ? 'no' : 'ready');
+  label(); wake();
+};
 const down = async () => {
-  if (held || asking) return;
-  const start = () => { held = true; mic.heard = 0; bands.sum.fill(0); bands.count = 0; figure.part = 0; label(); wake(); };
-  if (refused || !navigator.mediaDevices?.getUserMedia) { pretending = true; target = madeUp(Math.random() * 1e5 | 0); start(); return tell('no'); }
-  asking = true; pressed = true; const began = performance.now();
-  try { await open(); } catch { refused = true; asking = false; return pressed ? down() : tell('no'); }
-  asking = false;
-  // The browser's question takes the button out of the hand: the next press is the one that counts.
-  if (!pressed) { shut(); return performance.now() - began > 500 ? tell('ready') : tell('none'); }
-  start();
+  if (asking) return; if (held) return finish();
+  pressed = true;
+  if (!navigator.mediaDevices?.getUserMedia) return start(true);
+  asking = true; const slow = setTimeout(() => tell('allow'), 400);
+  let made = false; try { await open(); } catch { made = true; }
+  clearTimeout(slow); asking = false; start(made);
 };
-let pressed = false;
-const up = () => {
-  pressed = false; if (!held) return; held = false; label();
+const finish = () => {
+  held = free = false; label(); figure.part = 1;
   if (!pretending) {
-    shut(); const heard = mic.heard;
-    if (heard < .4) { target = shape = madeUp(3); tell('none'); figure.part = 1; } else { tell(heard < GOAL * .6 ? 'more' : 'done'); figure.part = 1; }
+    shut();
+    if (mic.heard < .4) { target = shape = madeUp(3); tell('none'); } else tell(mic.heard < GOAL * .6 ? 'more' : 'done');
   }
-  wake();
+  pretending = false; wake();
 };
+const up = () => { pressed = false; if (!held || free) return; if (performance.now() - began < 400) { free = true; if (!pretending) tell('ready'); } else finish(); };
+document.addEventListener('visibilitychange', () => { if (document.hidden && held) finish(); });
 hold.addEventListener('pointerdown', (e) => { if (e.button) return; hold.setPointerCapture(e.pointerId); down(); });
 for (const k of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) hold.addEventListener(k, up);
 hold.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -390,9 +446,80 @@ let talking = 0, call = false; const chat = (ms) => {
 };
 const inCall = new IntersectionObserver(([e]) => { call = e.isIntersecting; if (call && !talking && !still.matches) talking = requestAnimationFrame(chat); }); inCall.observe($('#talk'));
 
-// ---- One dictation, once, when it comes into view: the island listens, then the words are there.
-const dictate = $('#dictate'), typed = $('#typed');
-const shown = new IntersectionObserver(([e]) => { if (!e.isIntersecting) return; shown.disconnect(); if (still.matches) return; dictate.dataset.on = ''; typed.style.color = 'transparent'; setTimeout(() => { delete dictate.dataset.on; typed.style.color = ''; }, 1900); }, { threshold: .35 }); shown.observe(dictate);
+// ---- A dictation as the app does it: fn goes down, the words come in over the caret, fn comes up, the text is in the field.
+const dictate = $('#dictate'), typed = $('#typed'), draft = $('#draft'), bars = $('#bars');
+let take = 0, since = 0, drawing = 0;
+const at = (state) => { dictate.dataset.at = state; since = performance.now(); };
+const tones = (ms) => {
+  const state = dictate.dataset.at, ratio = devicePixelRatio || 1, c = bars.getContext('2d'), gone = (ms - since) / 1000, end = ms / 100;
+  if (bars.width !== Math.round(94 * ratio)) { bars.width = Math.round(94 * ratio); bars.height = Math.round(20 * ratio); }
+  c.setTransform(ratio, 0, 0, ratio, 0, 0); c.clearRect(0, 0, 94, 20); c.fillStyle = '#fff';
+  const spoke = since / 100 + 3, sink = state === 'reading' ? 1 - (1 - Math.min(1, gone / .2)) ** 3 : 0;
+  for (let slot = Math.floor(end) - 24; slot <= end + 1; slot++) {
+    const x = 92 - (end - slot) * 4, u = x / 92; if (x < -2 || x > 94) continue;
+    const loud = state === 'reading' || (state === 'listening' && slot > spoke) ? Math.min(1, .12 + .88 * Math.abs(Math.sin(slot * 1.7) * Math.sin(slot * .61 + 1))) : 0;
+    const tall = 2 + 16 * loud * (1 - sink);
+    c.globalAlpha = (loud ? 1 - sink * .6 : .3 + .12 * Math.sin(ms / 255)) * Math.min(1, .12 + u * 2) * Math.min(1, (1.02 - u) * 14);
+    c.beginPath(); c.roundRect(x, 10 - tall / 2, 2, tall, 1); c.fill();
+  }
+  drawing = state === 'done' || (still.matches && state !== 'listening') ? 0 : requestAnimationFrame(tones);
+};
+const empty = () => { take++; draft.className = 'draft'; draft.textContent = ''; at('empty'); if (!drawing) drawing = requestAnimationFrame(tones); };
+const play = async () => {
+  empty(); const mine = take, wait = (n) => new Promise((r) => setTimeout(() => mine === take && r(), n));
+  const paper = document.createElement('p'); draft.append(paper);
+  const fit = () => { draft.style.width = paper.offsetWidth + 'px'; draft.style.height = paper.offsetHeight + 'px'; };
+  await wait(700); at('listening'); await wait(650);
+  let n = 0;
+  for (const sentence of typed.textContent.trim().split('\n')) {
+    const words = sentence.split(/\s+/), spoken = [];
+    for (const [i, word] of words.entries()) {
+      const last = i === words.length - 1, heard = document.createElement('i');
+      heard.textContent = last ? word.replace(/[.]$/, '') : word; paper.append(n++ ? ' ' : '', heard); spoken.push(heard); fit(); draft.classList.add('on');
+      await wait([210, 300, 240, 360][n % 4]);
+    }
+    spoken.at(-1).textContent = words.at(-1); spoken.forEach((w) => w.classList.add('closed')); fit();
+    await wait(380);
+  }
+  at('reading'); await wait(420); at('done');
+};
+$('#fn').addEventListener('click', play);
+$('#language').addEventListener('click', () => { if (['listening', 'reading'].includes(dictate.dataset.at)) play(); });
+if (!still.matches) {
+  empty(); let seen = false;
+  new IntersectionObserver(([e]) => { if (e.isIntersecting && e.intersectionRatio > .6 && !seen) { seen = true; play(); } else if (!e.isIntersecting && seen) { seen = false; empty(); } }, { threshold: [0, .7] }).observe(typed.parentElement);
+}
+
+// ---- A call and its note: each slide is saved as it is shown, and lands beside the words said over it. Without this, both are there, whole.
+const scene = $('.scene'), shared = $('#shared'), screens = [...shared.children], tiles = [...document.querySelectorAll('.tiles > div')];
+const lines = [...document.querySelectorAll('#page p')], kept = [...document.querySelectorAll('#page .slide')], sum = $('#page .sum');
+let act = 0;
+const blank = () => {
+  act++; shared.className = ''; for (const e of [...lines, ...kept, sum]) { e.getAnimations().forEach((a) => a.cancel()); e.dataset.wait = ''; }
+  screens.forEach((e) => { e.style.opacity = 0; }); tiles.forEach((e) => e.classList.remove('talks'));
+};
+const meet = async () => {
+  blank(); const mine = act, wait = (n) => new Promise((r) => setTimeout(() => mine === act && r(), n));
+  const show = (e) => { delete e.dataset.wait; return e.animate([{ opacity: 0, filter: 'blur(4px)' }, { opacity: 1, filter: 'blur(0)' }], { duration: 260, easing: 'ease-out' }); };
+  const talk = (i) => tiles.forEach((e, k) => e.classList.toggle('talks', k === i));
+  const save = async (i) => {
+    screens.forEach((e, k) => { e.style.opacity = k === i ? 1 : 0; }); await wait(700);
+    shared.classList.add('saved'); await wait(330);
+    const a = screens[i].getBoundingClientRect(), b = kept[i].getBoundingClientRect(); delete kept[i].dataset.wait;
+    kept[i].animate([{ transform: `translate(${a.x - b.x}px, ${a.y - b.y}px) scale(${a.width / b.width})`, zIndex: 3, boxShadow: '0 10px 30px rgba(0, 0, 0, .35)' }, { transform: 'none', zIndex: 3, boxShadow: '0 0 0 rgba(0, 0, 0, 0)' }], { duration: 760, easing: 'cubic-bezier(.3, 0, .1, 1)' });
+    await wait(760); shared.classList.remove('saved');
+  };
+  await wait(500); talk(0); await save(0); show(lines[0]); await wait(900);
+  talk(1); await wait(1100); show(lines[1]); await wait(700);
+  talk(0); await save(1); await wait(300);
+  talk(2); await wait(1100); show(lines[2]); await wait(500); talk(-1); show(sum);
+};
+if (!still.matches) {
+  blank(); let there = false;
+  // It starts once its top is well into the window, however low the window is.
+  new IntersectionObserver(([e]) => { if (e.isIntersecting && !there) { there = true; meet(); } }, { rootMargin: '0px 0px -45% 0px' }).observe(scene);
+  new IntersectionObserver(([e]) => { if (!e.isIntersecting && there) { there = false; blank(); } }).observe(scene);
+} else screens[1].style.opacity = 1;
 
 let resized; addEventListener('resize', () => { cancelAnimationFrame(resized); resized = requestAnimationFrame(() => { portraits(); wake(); }); });
 still.addEventListener('change', wake); wake();
