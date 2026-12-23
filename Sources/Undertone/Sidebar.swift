@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 import UndertoneCore
 
-/// The left of the window. The notes are home; the deleted ones and the settings are one step in, each with the way back in the place
-/// where "New Note" was, and slide in from the side they are on.
+/// The left of the window. The notes are home; the deleted ones and the settings are one step in, each with the way back in the row
+/// at the top, and slide in from the side they are on.
 struct Sidebar: View {
     @Bindable var desk: Desk
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -16,7 +16,6 @@ struct Sidebar: View {
             case .settings: SettingsShelf(desk: desk).transition(side(.trailing))
             }
         }
-        .padding(.top, NotePage.bar)
         .frame(maxHeight: .infinity, alignment: .top)
         .clipped()
     }
@@ -26,20 +25,29 @@ struct Sidebar: View {
     }
 }
 
-/// Every note: how to begin one or the one being taken, the search with its filters, the list, and at the foot the two other places.
+/// Every note: in the row at the top what is done with all of them; the one being taken, the list, and at the foot the two other places.
 private struct NotesShelf: View {
     @Bindable var desk: Desk
     @Namespace private var lit
-    @FocusState private var searching: Bool
+    @State private var filtering = false
 
     var body: some View {
-        let groups = desk.library.groups(desk.query, desk.filter, but: desk.live?.file)
+        let groups = desk.library.groups(desk.filter, but: desk.live?.file)
         // Read here: the rows are made later, and what they read is not watched.
         let open = desk.note?.file
         VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                Spacer(minLength: ShelfBar.start)
+                filter
+                SymbolButton(symbol: "magnifyingglass", label: "Search Everywhere", key: "⌘K") { desk.seek() }
+                if desk.live == nil {
+                    SymbolButton(symbol: "plus", label: "New Note", key: Shortcuts.shared.text(.note), action: desk.actions.start).transition(.opacity)
+                }
+            }
+            .padding(.trailing, 12)
+            .frame(height: NotePage.bar)
             VStack(alignment: .leading, spacing: 8) {
-                top
-                search
+                if let live = desk.live { taking(live).transition(.opacity) }
                 if !desk.filter.isEmpty { tokens.transition(.opacity) }
             }
             .padding(.horizontal, 12)
@@ -50,7 +58,7 @@ private struct NotesShelf: View {
                         .padding(.leading, 12).padding(.top, group.id == groups.first?.id ? 4 : 20).padding(.bottom, 4)
                         .accessibilityAddTraits(.isHeader)
                     ForEach(group.entries) { entry in
-                        NoteRow(entry: entry, on: open == entry.url, lit: lit, query: desk.query) { desk.open(entry) }
+                        NoteRow(entry: entry, on: open == entry.url, lit: lit) { desk.open(entry) }
                             .contextMenu { menu(entry) }
                             .id(entry.url)
                     }
@@ -61,79 +69,44 @@ private struct NotesShelf: View {
             foot
         }
         .animation(Style.fade, value: desk.filter)
-        .onChange(of: desk.searches) { answer() }
-        .onAppear(perform: answer)
+        .animation(Style.fade, value: desk.live == nil)
     }
 
-    private func answer() {
-        guard desk.searched != desk.searches else { return }
-        desk.searched = desk.searches
-        // On the next turn: a field that has just come cannot have the keyboard yet.
-        DispatchQueue.main.async { searching = true }
-    }
-
-    /// One place for both: the note being taken stands where it was started.
-    @ViewBuilder private var top: some View {
-        if let live = desk.live {
-            Button { desk.show(live) } label: {
-                TimelineView(.periodic(from: live.started, by: 1)) { time in
-                    BarLabel(title: live.untitled ? String(localized: "Recording") : live.title, strong: true,
-                             end: MeetingTranscript.clock(live.duration(at: time.date))) {
-                        Circle().fill(Style.record).frame(width: 9, height: 9)
-                    }
+    /// The note being taken, over all the others.
+    private func taking(_ live: NoteModel) -> some View {
+        Button { desk.show(live) } label: {
+            TimelineView(.periodic(from: live.started, by: 1)) { time in
+                BarLabel(title: live.untitled ? String(localized: "Recording") : live.title, strong: true,
+                         end: MeetingTranscript.clock(live.duration(at: time.date))) {
+                    Circle().fill(Style.record).frame(width: 9, height: 9)
                 }
-                .modifier(BarRow(on: desk.note === live, lit: lit))
             }
-            .buttonStyle(Steady())
-            .accessibilityAddTraits(desk.note === live ? .isSelected : [])
-        } else {
-            Button(action: desk.actions.start) {
-                BarLabel(title: String(localized: "New Note"), end: Shortcuts.shared.text(.note), key: true) { Image(systemName: "plus") }
-                    .modifier(BarRow(on: false, lit: lit))
-            }
-            .buttonStyle(Steady())
-            .help("Start recording a note")
+            .modifier(BarRow(on: desk.note === live, lit: lit))
         }
+        .buttonStyle(Steady())
+        .accessibilityAddTraits(desk.note === live ? .isSelected : [])
     }
 
     // MARK: Finding
 
-    private var search: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .medium)).foregroundStyle(Style.dim)
-            TextField("", text: $desk.query)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13))
-                .focused($searching)
-                .background(alignment: .leading) {
-                    if desk.query.isEmpty { Text("Search").font(.system(size: 13)).foregroundStyle(Style.dim).accessibilityHidden(true) }
+    private var filter: some View {
+        Menu { FilterMenu(desk: desk) } label: {
+            Image(systemName: "line.3.horizontal.decrease")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(desk.filter.isEmpty ? Style.ink.opacity(filtering ? 1 : 0.7) : Style.inverse)
+                .frame(width: 30, height: 30)
+                .background {
+                    // Smaller when it is on: a light of its own, not the pointer's.
+                    if desk.filter.isEmpty { RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Style.ink.opacity(filtering ? 0.13 : 0)) }
+                    else { RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Style.light).padding(2) }
                 }
-                .onExitCommand { desk.query = ""; searching = false }
-                .onKeyPress(.downArrow) { searching = false; desk.step(1); return .handled }
-                .accessibilityLabel(Text("Search the notes"))
-            if !desk.query.isEmpty {
-                Button { desk.query = "" } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).frame(width: 20, height: 20).contentShape(Rectangle()) }
-                    .buttonStyle(Steady()).foregroundStyle(Style.dim)
-                    .accessibilityLabel(Text("Clear the search"))
-            }
-            Menu { FilterMenu(desk: desk) } label: {
-                Image(systemName: "line.3.horizontal.decrease")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(desk.filter.isEmpty ? Style.dim : Style.inverse)
-                    .frame(width: 24, height: 22)
-                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Style.light.opacity(desk.filter.isEmpty ? 0 : 1)))
-                    .contentShape(Rectangle())
-            }
-            .menuStyle(.button).buttonStyle(Steady()).menuIndicator(.hidden).fixedSize()
-            .help("Filter the notes")
-            .accessibilityLabel(Text("Filter the notes"))
+                .contentShape(Rectangle())
         }
-        .padding(.leading, 11).padding(.trailing, 5)
-        .frame(height: 32)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Style.ink.opacity(searching ? 0.13 : 0.08)))
-        .contentShape(Rectangle())
-        .onTapGesture { searching = true }
-        .animation(Style.fade, value: searching)
+        .menuStyle(.button).buttonStyle(Steady()).menuIndicator(.hidden).fixedSize()
+        .onHover { filtering = $0 }
+        .animation(Style.fade, value: filtering)
+        .help("Filter the notes")
+        .accessibilityLabel(Text("Filter the notes"))
     }
 
     /// What the list is narrowed to, each with its way out.
@@ -176,17 +149,12 @@ private struct NotesShelf: View {
 
     private var nothing: some View {
         VStack(spacing: 4) {
-            if desk.query.isEmpty, desk.filter.isEmpty {
+            if desk.filter.isEmpty {
                 Text("No notes yet").font(.system(size: 14, weight: .medium))
                 Text("They stay on this Mac, as Markdown files.").font(.system(size: 13)).foregroundStyle(Style.dim)
             } else {
-                Group { if desk.query.isEmpty { Text("No note like this") } else { Text("Nothing with “\(desk.query)”") } }
-                    .font(.system(size: 14, weight: .medium)).lineLimit(2)
-                if desk.filter.isEmpty {
-                    Text("Search reads what was said, names and shared screens.").font(.system(size: 13)).foregroundStyle(Style.dim)
-                } else {
-                    QuietButton(title: "Clear the Filters") { desk.filter = .init() }.padding(.top, 8)
-                }
+                Text("No note like this").font(.system(size: 14, weight: .medium))
+                QuietButton(title: "Clear the Filters") { desk.filter = .init() }.padding(.top, 8)
             }
         }
         .multilineTextAlignment(.center)
@@ -281,7 +249,7 @@ private struct DeletedShelf: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            BackRow(desk: desk).padding(.horizontal, 12)
+            BackRow(desk: desk)
             ShelfTitle("Recently Deleted")
             Rows(desk: desk) {
                 ForEach(desk.deletedNewestFirst) { entry in
@@ -310,7 +278,7 @@ private struct SettingsShelf: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            BackRow(desk: desk)
+            BackRow(desk: desk).padding(.horizontal, -12)
             ShelfTitle("Settings").padding(.horizontal, -12)
             VStack(spacing: 2) {
                 ForEach(SettingsPage.allCases, id: \.self) { page in
@@ -347,34 +315,45 @@ private struct ShelfTitle: View {
 
     var body: some View {
         Text(text).font(.system(size: 17, weight: .semibold)).tracking(-0.2)
-            .padding(.horizontal, 24).padding(.top, 14).padding(.bottom, 10)
+            .padding(.horizontal, 24).padding(.top, 4).padding(.bottom, 10)
             .accessibilityAddTraits(.isHeader)
     }
 }
 
-/// Where "New Note" is among the notes. A note being taken goes on showing here.
+private enum ShelfBar {
+    /// Past the window's own buttons and the one that puts the list away.
+    static let start: CGFloat = 116
+}
+
+/// The way back, in the row at the top. A note being taken goes on showing here.
 private struct BackRow: View {
     let desk: Desk
-    @Namespace private var lit
+    @State private var hovering = false
 
     var body: some View {
-        Button { desk.go(.notes) } label: {
-            Group {
-                if let live = desk.live {
-                    TimelineView(.periodic(from: live.started, by: 1)) { time in
-                        HStack(spacing: 8) {
-                            BarLabel(title: String(localized: "Notes"), end: MeetingTranscript.clock(live.duration(at: time.date))) { Image(systemName: "chevron.left") }
-                            Circle().fill(Style.record).frame(width: 8, height: 8).accessibilityLabel(Text("Recording a note"))
-                        }
-                    }
-                } else {
-                    BarLabel(title: String(localized: "Notes")) { Image(systemName: "chevron.left") }
+        HStack(spacing: 0) {
+            Button { desk.go(.notes) } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold))
+                    Text("Notes").font(.system(size: 14, weight: .medium)).lineLimit(1)
                 }
+                .padding(.horizontal, 8)
+                .frame(height: 30)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Style.ink.opacity(hovering ? 0.13 : 0)))
+                .contentShape(Rectangle())
             }
-            .modifier(BarRow(on: false, lit: lit))
+            .buttonStyle(Steady())
+            .onHover { hovering = $0 }
+            .animation(Style.fade, value: hovering)
+            .help("Back to the notes")
+            Spacer(minLength: 4)
+            if desk.live != nil {
+                Circle().fill(Style.record).frame(width: 8, height: 8).padding(.trailing, 12).accessibilityLabel(Text("Recording a note"))
+            }
         }
-        .buttonStyle(Steady())
-        .help("Back to the notes")
+        .padding(.leading, ShelfBar.start)
+        .padding(.trailing, 12)
+        .frame(height: NotePage.bar)
     }
 }
 
@@ -507,8 +486,6 @@ private struct NoteRow: View {
     let entry: NoteLibrary.Entry
     let on: Bool
     let lit: Namespace.ID
-    /// What is searched: the row says where it is.
-    var query = ""
     /// The days a deleted note has left.
     var left: Int?
     let open: () -> Void
@@ -520,16 +497,6 @@ private struct NoteRow: View {
                 Text(verbatim: heading)
                     .font(.system(size: 14, weight: .medium)).lineLimit(1)
                     .foregroundStyle(Style.ink.opacity(on ? 1 : 0.88))
-                if let excerpt {
-                    HStack(spacing: 6) {
-                        if let symbol = excerpt.symbol {
-                            Image(systemName: symbol).font(.system(size: 10, weight: .medium))
-                                .accessibilityLabel(symbol == Self.screen ? Text("Shared screen") : symbol == "tag" ? Text("Tags") : Text("Voices"))
-                        }
-                        Text(excerpt.text).font(.system(size: 12)).lineLimit(1)
-                    }
-                    .foregroundStyle(Style.dim)
-                }
                 // The shape gets slimmer with the list, and goes before the time has to be cut.
                 ViewThatFits(in: .horizontal) {
                     line(shape: 72)
@@ -538,7 +505,7 @@ private struct NoteRow: View {
                 }
             }
             .padding(.horizontal, 12)
-            .frame(height: excerpt == nil ? 56 : 76)
+            .frame(height: 56)
             .background { RowLight(on: on, hovering: hovering, lit: lit) }
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
@@ -547,46 +514,16 @@ private struct NoteRow: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    /// The words around what was searched, unless the name already has it: a list of results explains itself.
-    private var excerpt: (text: AttributedString, symbol: String?)? {
-        let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
-        guard !words.isEmpty, !words.allSatisfy(heading.holds) else { return nil }
-        func has(_ text: String) -> Bool { words.contains(where: text.holds) }
-        let text: String, symbol: String?
-        switch entry.note.transcript.match(query) {
-        case .said(let line): (text, symbol) = (line.text, nil)
-        case .slide(_, let line): (text, symbol) = (line, Self.screen)
-        case nil:
-            // Nobody said it: it is who spoke, or what the owner wrote in the file.
-            if let who = entry.note.transcript.speakers.map(\.shown).first(where: has) { (text, symbol) = (who, "person.wave.2") }
-            else if let tag = entry.note.tags.first(where: has) { (text, symbol) = (tag, "tag") }
-            else if let line = entry.note.preface.split(separator: "\n").map(String.init).first(where: has) { (text, symbol) = (line, nil) }
-            else { return nil }
-        }
-        guard let word = words.first(where: text.holds), let found = text.range(of: word, options: [.caseInsensitive, .diacriticInsensitive]) else { return nil }
-        // From a word or two before it, so that it is in sight however slim the list.
-        let start = text[..<found.lowerBound].split(separator: " ").suffix(2).first?.startIndex ?? found.lowerBound
-        var out = AttributedString((start > text.startIndex ? "…" : "") + text[start..<found.lowerBound])
-        var hit = AttributedString(text[found])
-        hit.foregroundColor = Style.ink
-        hit.font = .system(size: 12, weight: .semibold)
-        out += hit + AttributedString(text[found.upperBound...].prefix(80))
-        return (out, symbol)
-    }
-
-    private static let screen = "rectangle.on.rectangle"
-
     private func line(shape: CGFloat?) -> some View {
         HStack(spacing: 8) {
             Text(verbatim: when).font(.system(size: 12).monospacedDigit()).foregroundStyle(Style.dim).lineLimit(1)
-            // Said once in a row: the words found on a screen have the same mark.
-            if !entry.note.transcript.shots.isEmpty, excerpt?.symbol != Self.screen {
+            if !entry.note.transcript.shots.isEmpty {
                 Image(systemName: "rectangle.on.rectangle").font(.system(size: 10, weight: .medium)).foregroundStyle(Style.dim)
                     .accessibilityLabel(Text("\(entry.note.transcript.shots.count) slides"))
             }
             Spacer(minLength: 0)
             if let shape {
-                Trace(slices: entry.shape, above: Trace.above(entry.note.transcript.speakers), bar: 2)
+                Trace(slices: entry.shape, bar: 2)
                     .frame(width: shape)
                     .opacity(on || hovering ? 1 : 0.6)
             }

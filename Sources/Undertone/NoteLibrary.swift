@@ -20,8 +20,6 @@ final class NoteLibrary {
         let shape: [MeetingTranscript.Slice]
         /// The people with a name in it.
         let people: [String]
-        /// All that can be searched, without case or accents.
-        let text: String
         var id: URL { url }
     }
 
@@ -102,30 +100,22 @@ final class NoteLibrary {
             if let entry = known[url], entry.changed == changed, entry.added == added { return entry }
             guard let markdown = try? String(contentsOf: url, encoding: .utf8) else { return nil }
             let note = SavedNote(markdown: markdown)
-            let said = note.transcript.lines.map(\.text).joined(separator: " ")
-            let screens = note.transcript.shots.flatMap(\.text).joined(separator: " ")
-            let owner = note.fields.filter { !SavedNote.ownKeys.contains($0.key) }.map(\.value).joined(separator: " ")
+            let said = note.transcript.lines.map(\.plain).joined(separator: " ")
             let speakers = note.transcript.speakers
             let heading = NoteModel.isDefault(note.title, for: note.started ?? date)
                 ? said.prefix(120).split(whereSeparator: \.isWhitespace).joined(separator: " ") : note.title
             return Entry(url: url, date: note.started ?? date, changed: changed, added: added, note: note, heading: heading, words: note.transcript.words,
                          shape: note.transcript.slices(18, duration: max(1, note.duration)),
-                         people: speakers.compactMap { if case .named(let name) = $0 { name } else { nil } },
-                         text: folded([note.title, note.preface, speakers.map(\.label).joined(separator: " "), owner, said, screens].joined(separator: "\n")))
+                         people: speakers.compactMap { if case .named(let name) = $0 { name } else { nil } })
         }
     }
 
     // MARK: The list
 
-    nonisolated static func folded(_ text: String) -> String {
-        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-    }
-
-    /// The notes that have every word of `query` and pass the filter: the pinned ones, then by day for the last two and by month before.
+    /// The notes that pass the filter: the pinned ones, then by day for the last two and by month before.
     /// `but`: the one being taken, which has a place of its own.
-    func groups(_ query: String, _ filter: Filter = Filter(), but live: URL? = nil) -> [Group] {
-        let words = Self.folded(query).split(whereSeparator: \.isWhitespace)
-        let found = entries.filter { entry in entry.url != live && filter.lets(entry) && words.allSatisfy { entry.text.contains($0) } }
+    func groups(_ filter: Filter = Filter(), but live: URL? = nil) -> [Group] {
+        let found = entries.filter { entry in entry.url != live && filter.lets(entry) }
         let pinned = found.filter(\.note.pinned)
         var out = pinned.isEmpty ? [] : [Group(title: String(localized: "Pinned"), entries: pinned)]
         for entry in found where !entry.note.pinned {

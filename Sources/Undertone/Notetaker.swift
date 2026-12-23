@@ -24,7 +24,11 @@ final class NoteModel {
     /// The app of the call the note was taken from, when it was: in a call the other side should be heard from this Mac.
     var call: String?
     var file: URL?
-    /// Whether the shared screens of the call are being kept, while it records; nil without a call to capture.
+    /// When that call began, if the note was there before it.
+    var callSince: Date?
+    /// There is a call whose shared screens can be kept.
+    var linked = false
+    /// Whether shared screens are kept, while it records: those of the call going on, or of one that begins later. Nil once it has ended.
     var slides: Bool?
 
     var recording: Bool { ended == nil }
@@ -99,6 +103,17 @@ final class NoteModel {
     }()
 }
 
+/// A voice of the note being taken, as the page draws it.
+struct HeardVoice: Identifiable, Equatable {
+    var id: Int
+    var name: String?
+    var prints: [[Float]]
+    /// The owner has named it, here or before.
+    var known: Bool
+    /// How much of its shape there is, 0...1: it comes with what it says.
+    var part = 1.0
+}
+
 /// The Notetaker: the microphone ("You") and the Mac's sound ("Them") as two channels, each cut into sentences by the VAD and
 /// read by Parakeet while they are spoken, as Otai's `hear` does. The note is written to the Notes folder at every sentence, so
 /// nothing is lost if the app stops. No audio is kept. With Tell Voices Apart on for notes, "Them" is divided into its voices, a few
@@ -112,6 +127,10 @@ final class Notetaker {
 
     /// The microphone's level, for the pill.
     var onLevel: ((Float) -> Void)?
+    /// The level of what plays on the Mac.
+    var onTheirLevel: ((Float) -> Void)?
+    /// The voices of the note so far, in the order they were first heard, and the last one of each side.
+    var onVoices: (([HeardVoice], _ latest: [Channel: HeardVoice]) -> Void)?
     /// The microphone's first sound.
     var onLive: (() -> Void)?
 
@@ -125,7 +144,8 @@ final class Notetaker {
     private var theirs = Ring(seconds: 40)
     private let screen = SharedScreen()
     /// The call of the open note, for capturing its shared screens from any moment of it.
-    private var screenCall: CallApps.App?
+    private(set) var screenCall: CallApps.App?
+    private var watching = false
 
     /// Whose the sentences of one side are: the others in the call, or the owner and who is in the room with them.
     private struct Side {
@@ -137,11 +157,17 @@ final class Notetaker {
         var base: Int
         var began = false
 
-        init(_ channel: Channel) { base = channel == .me ? 10_000 : 0 }
+        static let microphone = 10_000
+
+        init(_ channel: Channel) { base = channel == .me ? Self.microphone : 0 }
     }
 
     private var sides: [Channel: Side] = [.me: Side(.me), .them: Side(.them)]
     private var prints: [Int: [Float]] = [:]
+    /// The voice that spoke last on each side.
+    private var latest: [Channel: Int] = [:]
+    /// The voices that have a print, as they came.
+    private var order: [Int] = []
     /// The names the owner gave in this note: no likeness changes them.
     private var given: [Int: String] = [:]
     /// False for a recording read from a file, for development: nothing is written.
@@ -165,6 +191,9 @@ final class Notetaker {
         sides = [.me: Side(.me), .them: Side(.them)]
         prints = [:]
         given = [:]
+        latest = [:]
+        order = []
+        onVoices?([], [:])
         keeps = true
         open(model, microphone: microphone, call: call)
         return model
@@ -172,13 +201,25 @@ final class Notetaker {
 
     /// Takes up again the note just stopped, the last one: the same file and window, the new lines after the old ones, their
     /// times still counted from the note's start. With the call it was taken from, its shared screens are kept again too.
-    func resume(_ model: NoteModel, microphone: Microphones.Input?) -> Bool {
+    func resume(_ model: NoteModel, microphone: Microphones.Input?, call: CallApps.App?) -> Bool {
         guard model === self.model, !model.recording else { return false }
         model.ended = nil
         model.canResume = false
         run += 1
-        open(model, microphone: microphone, call: lastCall)
+        open(model, microphone: microphone, call: call ?? lastCall)
         return true
+    }
+
+    /// A call has begun while the note is being taken: it is the note's from here on. Its sound was coming in already, with all of the Mac's;
+    /// what is shared in it is kept if Capture Shared Screens is on.
+    func join(_ call: CallApps.App) {
+        guard let model, model.recording, screenCall?.bundleID != call.bundleID else { return }
+        screen.stop()
+        watching = false
+        screenCall = call
+        lastCall = call
+        model.linked = true
+        capturesScreen(SharedScreen.isOn)
     }
 
     /// The call of the last note, for taking it up again.
@@ -215,7 +256,11 @@ final class Notetaker {
         if #available(macOS 14.2, *) {
             let mac = SystemAudio()
             let themFeed = feeds[.them]!
-            mac.onChunk = { audio in themFeed.yield(Chunk(audio: audio, arrived: Date())) }
+            mac.onChunk = { [weak self] audio in
+                themFeed.yield(Chunk(audio: audio, arrived: Date()))
+                let level = Level.meter(audio)
+                DispatchQueue.main.async { self?.onTheirLevel?(level) }
+            }
             do {
                 try mac.start()
                 model.macSound = .waiting
@@ -226,7 +271,8 @@ final class Notetaker {
         }
         screenCall = call
         lastCall = call
-        if call != nil { model.slides = false }
+        model.linked = call != nil
+        watching = false
         capturesScreen(SharedScreen.isOn)
     }
 
@@ -269,17 +315,19 @@ final class Notetaker {
     }
 
     /// Starts or stops keeping the call's shared screens in the open note, at any moment of it: from the offer's switch at the
-    /// start, or from the note's window after. Without the permission it is asked, and nothing starts until it is given.
+    /// start, or from the note's window after. Without the permission it is asked, and nothing starts until it is given. With no call yet
+    /// it is only on: it starts when one begins.
     func capturesScreen(_ on: Bool) {
-        guard let model, model.recording, let call = screenCall else { return }
+        guard let model, model.recording else { return }
         guard on else {
             screen.stop()
+            watching = false
             model.slides = false
             return
         }
-        guard SharedScreen.permitted else { return }
-        if model.slides == true { return }
-        model.slides = true
+        model.slides = SharedScreen.permitted
+        guard SharedScreen.permitted, let call = screenCall, !watching else { return }
+        watching = true
         do {
             screen.onShot = { [weak self, weak model] shot in
                 guard let model else { return }
@@ -309,6 +357,8 @@ final class Notetaker {
         mic = nil
         screen.stop()
         screenCall = nil
+        watching = false
+        model.linked = false
         model.slides = nil
         stopMac?()
         stopMac = nil
@@ -338,7 +388,9 @@ final class Notetaker {
     /// Writes the note as Markdown in the Notes folder, once it has a line. `target` is a note that may have ended: a picture's
     /// text can arrive after.
     func save(_ target: NoteModel? = nil) {
-        guard keeps, let model = target ?? model, !model.removed, !model.transcript.isEmpty || !model.transcript.shots.isEmpty else { return }
+        guard keeps, let model = target ?? model, !model.removed,
+              // Once it has a file, that is written even with nothing left: a picture deleted is not to stay in it.
+              model.file != nil || !model.transcript.isEmpty || !model.transcript.shots.isEmpty else { return }
         let url = model.file ?? Notes.url(for: model.started)
         do {
             try FileManager.default.createDirectory(at: Notes.folder, withIntermediateDirectories: true)
@@ -487,6 +539,9 @@ final class Notetaker {
         }
         for sentence in due { await place(sentence, channel) }
         for (voice, print) in heard.prints { prints[base + voice] = print }
+        // An echo of the others on the microphone is nobody there.
+        if let last = spans.filter({ sides[channel]!.voices.isPerson($0.voice) }).max(by: { $0.end < $1.end }) { latest[channel] = last.voice }
+        defer { tellVoices() }
         if !due.isEmpty || !heard.prints.isEmpty { recognise() }
         if !due.isEmpty || !heard.prints.isEmpty { save() }
     }
@@ -507,6 +562,29 @@ final class Notetaker {
     private func settle(_ channel: Channel) async {
         for sentence in sides[channel]!.voices.waiting() { await place(sentence, channel) }
         sides[channel]!.following = false
+    }
+
+    /// Every voice with a print, as the page draws it: a known one is the person of the book, any other its own print, more of it the more it
+    /// has spoken.
+    private func tellVoices() {
+        guard let onVoices, let model else { return }
+        let book = VoiceNames.shared.book
+        var all: [Int: HeardVoice] = [:]
+        for channel in [Channel.me, .them] {
+            let side = prints.filter { ($0.key >= Side.microphone) == (channel == .me) && sides[channel]!.voices.isPerson($0.key) }
+            let names = book.names(for: side)
+            for (voice, print) in side {
+                let person = (given[voice] ?? names[voice]).flatMap { name in book.people.first { $0.name.compare(name, options: .caseInsensitive) == .orderedSame } }
+                let label = model.transcript.voices.first { $0.voice == voice }?.speaker ?? (side.count == 1 ? channel == .me ? .me : .them : nil)
+                all[voice] = HeardVoice(id: voice, name: person?.name ?? given[voice] ?? label?.shown, prints: person?.prints ?? [print], known: person != nil,
+                                        part: person != nil ? 1 : min(1, 0.3 + 0.7 * (sides[channel]!.voices.time(voice) - 3) / 17))
+            }
+        }
+        order += all.keys.filter { !order.contains($0) }.sorted()
+        // One person heard on both sides, or twice, is one voice of the conversation.
+        var seen: Set<String> = []
+        let cast = order.compactMap { all[$0] }.filter { !$0.known || seen.insert($0.name ?? "").inserted }
+        onVoices(cast, latest.compactMapValues { all[$0] })
     }
 
     private func recognise() {

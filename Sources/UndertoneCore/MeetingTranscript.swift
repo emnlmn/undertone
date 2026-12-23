@@ -23,6 +23,9 @@ public struct MeetingTranscript: Sendable, Equatable {
         /// A sentence two voices share is cut in parts, from 0.
         var part = 0
 
+        /// The words, without the marks of what is highlighted.
+        public var plain: String { Highlight.read(text).plain }
+
         public var id: String { "\(channel.rawValue)-\(segment)" + (part > 0 ? ".\(part)" : "") }
     }
 
@@ -174,6 +177,14 @@ public struct MeetingTranscript: Sendable, Equatable {
     }
 
     /// The text read in a picture, once it is read well: it replaces what was there.
+    /// The same sentence with other marks in it.
+    public mutating func reword(_ line: Line.ID, to text: String) {
+        if let index = lines.firstIndex(where: { $0.id == line }) { lines[index].text = text }
+    }
+
+    /// The picture is not in the note any more, nor what was read in it; a text that comes later finds nothing to join.
+    public mutating func removeShot(_ path: String) { shots.removeAll { $0.path == path } }
+
     public mutating func setText(_ text: [String], forShot path: String) {
         guard let index = shots.firstIndex(where: { $0.path == path }) else { return }
         shots[index].text = text

@@ -11,8 +11,7 @@ struct NotePage: View {
     let desk: Desk
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.pictures) private var pictures
-    /// The stretches of the transcript on screen, by their start and end in seconds.
-    @State private var seen: [String: ClosedRange<Double>] = [:]
+    @State private var reading = Reading()
     /// Where a click in the shape or a turn of the pictures sends the transcript.
     @State private var target: Target?
     /// The picture of the part being read.
@@ -46,12 +45,15 @@ struct NotePage: View {
     private var beside: Bool { width >= 620 && !shots.isEmpty }
     private var companion: CGFloat { min(480, max(240, (width - 2 * margin - 40) * 0.42)) }
     private var spot: Desk.Spot? { desk.spot.flatMap { $0.file == note.file ? $0 : nil } }
+    /// Words have come: from here on the figure is in the corner, and changes shape with the voices until the note ends.
+    private var voiced: Bool { note.recording && !note.transcript.lines.isEmpty && !sheet }
+    private var figureSize: CGFloat { desk.narrow ? 52 : 64 }
     private var beneath: Bool { scrolled && !sheet && !desk.narrow }
     private var opened: Int? { desk.slide.flatMap { path in shots.firstIndex { $0.path == path } } }
 
     /// The part being read comes before the first picture: that one waits, dimmed, and no chapter is lit. With all of the note on the page nothing is
     /// ahead of anything.
-    private var ahead: Bool { peeked == nil && held == nil && current == nil && reading != nil }
+    private var ahead: Bool { peeked == nil && held == nil && current == nil && reading.partial }
 
     /// The picture beside the words: under the pointer, or turned to, or of the part being read.
     private var index: Int {
@@ -69,8 +71,9 @@ struct NotePage: View {
                         SlideSheet(transcript: note.transcript, margin: margin, zoom: zoom, opened: desk.slide) { show($0.path) }.transition(.opacity)
                     } else {
                         HStack(alignment: .top, spacing: 0) {
-                            Transcript(note: note, figure: desk.figure, query: desk.shelf == .notes ? desk.query : "", marks: spot?.forms ?? [], margin: margin, trailing: beside ? 24 : margin,
-                                       target: target, current: $current, seen: $seen, scrolled: $scrolled, fixed: gone) { desk.name($0, $1, in: note) }
+                            Transcript(note: note, figure: desk.figure, foot: voiced && !beside ? figureSize + 30 : 40, marks: spot?.forms ?? [], margin: margin, trailing: beside ? 24 : margin,
+                                       target: target, current: $current, reading: reading, scrolled: $scrolled, fixed: gone, name: { desk.name($0, $1, in: note) },
+                                       wide: max(120, min(680, (beside ? width - companion - 16 - margin : width) - margin - (beside ? 24 : margin)))) { desk.mark($0, in: note) }
                             if beside {
                                 SlideCompanion(shots: shots, index: index, ahead: ahead, zoom: zoom, away: desk.slide != nil, turn: turn) { show(shots[index].path) }
                                     .frame(width: companion)
@@ -83,6 +86,33 @@ struct NotePage: View {
                         .transition(.opacity)
                     }
                 }
+                .overlay(alignment: .bottomTrailing) {
+                    if voiced {
+                        HStack(spacing: 6) {
+                        if desk.cast.count > 1 { VoiceMap(voices: desk.cast, speaking: desk.speaking?.id).transition(.opacity) }
+                        FigureView(figure: desk.figure, lit: true).frame(width: figureSize, height: figureSize)
+                            // Under it, in the room it leaves: the figure stays where it is, with a name or without.
+                            .overlay(alignment: .bottom) {
+                                ZStack {
+                                    if let name = desk.speaking?.name {
+                                        Text(verbatim: name).id(name).transition(.asymmetric(insertion: .opacity, removal: .identity))
+                                    }
+                                }
+                                .font(.system(size: 11, weight: .medium)).foregroundStyle(Style.dim)
+                                .lineLimit(1).frame(maxWidth: figureSize + 24).fixedSize(horizontal: false, vertical: true)
+                                .offset(y: desk.narrow ? 5 : 9)
+                                .animation(Style.fade, value: desk.speaking?.name)
+                            }
+                        }
+                            .animation(Style.fade, value: desk.cast.count)
+                            .padding(.trailing, desk.narrow ? 14 : 28)
+                            // Over the line about a call that is not heard, when it is there.
+                            .padding(.bottom, note.call != nil && note.macSound == .waiting ? 70 : desk.narrow ? 12 : 22)
+                            .transition(.opacity)
+                    }
+                }
+                .animation(Style.fade, value: voiced)
+                .onChange(of: note.recording) { desk.figure.level = 0 }
                 .opacity(desk.slide == nil ? 1 : 0)
                 .allowsHitTesting(desk.slide == nil)
                 .accessibilityHidden(desk.slide != nil)
@@ -93,11 +123,6 @@ struct NotePage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        // Searched words that nobody said are on a screen: that one comes up.
-        .task(id: desk.query) {
-            guard desk.shelf == .notes, !note.recording, case .slide(let shot, _)? = note.transcript.match(desk.query) else { return }
-            go(shot.start, shot.path)
-        }
         // A result of the search over everything: to its moment, and its picture; large when there are no words to stand beside.
         .task(id: spot) {
             guard let spot, let time = spot.time else { return }
@@ -105,6 +130,7 @@ struct NotePage: View {
         }
         .animation(reduceMotion ? Style.fade : Style.shape, value: beneath)
         .animation(Style.fade, value: shots.isEmpty)
+        .modifier(SlideQuestion(desk: desk, note: note, fixed: gone))
         // However it is closed. Turned to another, the words go to where that one was; only looked at, they stay where they were, and a note being
         // taken goes on following what is said.
         .onChange(of: desk.slide) { old, new in
@@ -138,7 +164,7 @@ struct NotePage: View {
                 Clock(note: note)
                 if beneath { name.padding(.leading, 8) }
                 Spacer(minLength: 8)
-                if let slides = note.slides { SlidesSwitch(on: slides, small: width < 440) { desk.actions.slides(!slides) } }
+                if let slides = note.slides { SlidesSwitch(on: slides, linked: note.linked, small: width < 440) { desk.actions.slides(!slides) } }
                 pages
                 stop(small: width < 400)
             } else if gone {
@@ -243,6 +269,7 @@ struct NotePage: View {
             }
         }
         if !tight { SymbolButton(symbol: "arrow.up.forward.app", label: "Open in Preview") { NSWorkspace.shared.open(pictures.appendingPathComponent(shot.path)) } }
+        if !gone, !tight { SymbolButton(symbol: "trash", label: "Delete Slide…") { desk.doubted = shot } }
         SymbolButton(symbol: "xmark", label: "Close") { show(nil) }
         if note.recording { stop(small: width < 460) }
     }
@@ -294,19 +321,12 @@ struct NotePage: View {
 
     private func shape(_ duration: Double) -> some View {
         HStack(alignment: .bottom, spacing: 16) {
-            TraceBar(transcript: note.transcript, duration: duration, height: desk.narrow ? 28 : 44, reading: reading, shown: shots.isEmpty || ahead ? nil : shots[index].path,
+            TraceBar(transcript: note.transcript, duration: duration, height: desk.narrow ? 18 : 24, reading: reading, shown: shots.isEmpty || ahead ? nil : shots[index].path,
                      peek: { peeked = $0.flatMap { note.transcript.shot(at: $0)?.path } }) { go($0) }
             if !beside, !shots.isEmpty { SlideThumb(shot: shots[index], zoom: zoom, away: desk.slide != nil) { show(shots[index].path) } }
         }
             .padding(.top, beneath ? 2 : desk.narrow ? 6 : 14)
             .padding(.bottom, desk.narrow ? 4 : 8)
-    }
-
-    /// What is on screen of the transcript, unless it is all of it.
-    private var reading: ClosedRange<Double>? {
-        guard !note.recording, let from = seen.values.map(\.lowerBound).min(), let to = seen.values.map(\.upperBound).max() else { return nil }
-        let first = note.transcript.lines.first?.start ?? 0, last = note.transcript.lines.last?.start ?? 0
-        return from <= first && to > last ? nil : from...to
     }
 
     private var summary: String {
@@ -345,6 +365,8 @@ private struct Clock: View {
 /// The shared screens of the call, kept or not: the mark and the word turn green, as in the offer.
 private struct SlidesSwitch: View {
     let on: Bool
+    /// There is a call: without one it says what will be done.
+    let linked: Bool
     /// Only the mark.
     let small: Bool
     let action: () -> Void
@@ -371,7 +393,8 @@ private struct SlidesSwitch: View {
         .accessibilityLabel(Text("Slides"))
         .accessibilityAddTraits(.isToggle)
         .accessibilityValue(Text(on ? "On" : "Off"))
-        .help(on ? "Keeping what is shared in the call. Click to stop." : "Keep what is shared in the call in this note")
+        .help(!linked ? (on ? "When a call begins, its slides are kept in this note" : "Keep the slides of a call that begins later")
+            : on ? "Keeping what is shared in the call. Click to stop." : "Keep what is shared in the call in this note")
     }
 }
 
@@ -519,30 +542,48 @@ private struct NoteDetails: View {
 
 // MARK: The transcript
 
+/// The part of a note on screen. On its own, so that scrolling draws the note's shape again and nothing else of the page.
+@Observable @MainActor
+final class Reading {
+    /// In seconds; nil when all of the note is on the page.
+    private(set) var span: ClosedRange<Double>?
+    /// Whether there is a part: the page asks only this, which hardly ever changes.
+    private(set) var partial = false
+
+    func set(_ new: ClosedRange<Double>?) {
+        if span != new { span = new }
+        if partial != (new != nil) { partial = new != nil }
+    }
+}
+
 /// What was said, as it was said. While the note is taken
 /// it follows the words only at the end: scrolled back it stays, and a button says there is new text below.
 private struct Transcript: View {
     let note: NoteModel
     let figure: Figure
-    let query: String
-    /// The words of the result that led here.
+    /// Left empty under the last words.
+    let foot: CGFloat
+    /// The words of the search result that led here.
     let marks: [String]
     let margin: CGFloat
     let trailing: CGFloat
     let target: NotePage.Target?
     @Binding var current: String?
-    @Binding var seen: [String: ClosedRange<Double>]
+    let reading: Reading
     @Binding var scrolled: Bool
     /// Only read: a voice is not a button.
     let fixed: Bool
     let name: (Int, String) -> Void
+    /// How wide the words are.
+    let wide: CGFloat
+    /// Writes sentences with other marks in them.
+    let mark: ([String: String]) -> Void
 
+    @State private var text = NoteText()
     @State private var viewport: CGSize = .zero
     @State private var contentHeight: CGFloat = 0
     @State private var following = true
     @State private var unseen = false
-    /// The first stretch at the top of the page.
-    @State private var top: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     nonisolated private static let scroll = "transcript"
@@ -550,33 +591,25 @@ private struct Transcript: View {
 
     var body: some View {
         let beats = beats
-        let high = viewport.height
+        let rows = text.lay(beats, words: marks, width: wide)
+        let tall = rows.reduce(0) { $0 + $1.height }
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
+                // Not lazy: the rows have to be exactly where the text has them, and they are empty.
+                VStack(alignment: .leading, spacing: 0) {
                     if let preface = note.saved?.preface, !preface.isEmpty {
                         Text(verbatim: preface).font(.system(size: 15)).lineSpacing(5).foregroundStyle(Style.ink.opacity(0.8)).padding(.bottom, 22)
                     }
-                    ForEach(Array(beats.enumerated()), id: \.element.id) { index, beat in
-                        BeatView(beat: beat, words: words, learns: note.saved == nil, fixed: fixed, name: name)
-                            .padding(.top, index == 0 || beat.lines.isEmpty ? 0 : beat.opens ? 22 : 6)
-                            .onGeometryChange(for: Bool.self) { place in
-                                // What is gone to stops 18 down: what ends there has been read.
-                                let frame = place.frame(in: .named(Self.scroll))
-                                return frame.maxY > 30 && frame.minY < high - 12
-                            } action: { visible in
-                                let until = index + 1 < beats.count ? beats[index + 1].start : note.duration()
-                                seen[beat.id] = visible ? beat.start...max(beat.start, until) : nil
-                            }
-                            .onDisappear { seen[beat.id] = nil }
-                    }
+                    Places(rows: rows, version: text.version, fixed: fixed, learns: note.saved == nil, name: name).equatable()
                 }
-                .scrollTargetLayout()
+                .background(alignment: .bottom) { pane(tall) }
+                .overlay(alignment: .bottom) { bar(tall) }
+                .animation(Style.fade, value: text.chosen)
                 .frame(maxWidth: 680, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, margin)
                 .padding(.trailing, trailing)
-                .padding(.bottom, 40)
+                .padding(.bottom, foot)
                 .textSelection(.enabled)
                 .background(OverlayScroller())
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.scroll)) } action: { follow($0, proxy) }
@@ -584,9 +617,8 @@ private struct Transcript: View {
             }
             // Not padding: what is gone to stops here too, clear of the fade.
             .contentMargins(.top, 18, for: .scrollContent)
-            .scrollPosition(id: $top)
             .coordinateSpace(.named(Self.scroll))
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { viewport = $0 }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { viewport = $0; read() }
             // The words go out under the header, not against an edge.
             .mask {
                 VStack(spacing: 0) {
@@ -594,8 +626,9 @@ private struct Transcript: View {
                     Color.black
                 }
             }
+            .onAppear { text.write = fixed ? nil : mark }
             .task {
-                if note.recording { proxy.scrollTo(Self.end, anchor: .bottom) } else if let found = found { proxy.scrollTo(found, anchor: .top) }
+                if note.recording { proxy.scrollTo(Self.end, anchor: .bottom) }
             }
             .onChange(of: target) { _, target in
                 guard let target else { return }
@@ -603,9 +636,16 @@ private struct Transcript: View {
                 guard let beat else { return }
                 following = false
                 withAnimation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.9)) { proxy.scrollTo(beat.id, anchor: .top) }
+                // The name goes up into the row at the top on the way, and the page with it: once there, to the exact place.
+                Task {
+                    try? await Task.sleep(for: .seconds(0.6))
+                    if self.target == target, !following { proxy.scrollTo(beat.id, anchor: .top) }
+                }
             }
-            .onChange(of: query) { if !note.recording, let found { withAnimation(reduceMotion ? nil : Style.shape) { proxy.scrollTo(found, anchor: .top) } } }
-            .onChange(of: picture, initial: true) { _, now in current = now }
+            .onChange(of: note.transcript, initial: true) { read() }
+            .onChange(of: following) { read() }
+            .onChange(of: note.recording) { read() }
+            .onDisappear { reading.set(nil) }
             .overlay { if note.transcript.lines.isEmpty { empty } }
             .overlay(alignment: .bottom) {
                 if unseen {
@@ -622,33 +662,51 @@ private struct Transcript: View {
                 TimelineView(.periodic(from: note.started, by: 1)) { time in
                     // Half a minute of a call with nothing from this Mac: the other side is likely not let in. Without a call silence is
                     // normal, a meeting in the room.
-                    if note.macSound == .waiting, time.date.timeIntervalSince(note.started) >= 30 { MacSoundHint(app: call) }
+                    if note.macSound == .waiting, time.date.timeIntervalSince(note.callSince ?? note.started) >= 30 { MacSoundHint(app: call) }
                 }
             }
         }
     }
 
-    /// Smaller in a low window, so the words under it are always there.
-    private var figureSize: CGFloat { min(160, max(72, viewport.height - 130)) }
-
-    private var words: [String] { query.isEmpty ? marks : query.split(whereSeparator: \.isWhitespace).map(String.init) }
-
-    /// The stretch with what was searched, when it was said.
-    private var found: String? {
-        guard case .said(let line)? = note.transcript.match(query) else { return nil }
-        return beats.first { $0.lines.contains { $0.id == line.id } }?.id
-    }
-
-    /// The last picture shown before the stretch at the top of the page; at the end of a note being taken, the last.
-    private var picture: String? {
+    /// The page has moved: which stretches are on it. One look at the rows' known places, for all of them: a row that watched its own place would
+    /// be asked at every frame, and there are hundreds.
+    private func read() {
+        let rows = text.rows, up = text.scrolled, high = viewport.height
+        // What is gone to stops 18 down: what ends there has been read.
+        var low = 0, past = rows.count
+        while low < past {
+            let middle = (low + past) / 2
+            if rows[middle].top + rows[middle].height + up > 30 { past = middle } else { low = middle + 1 }
+        }
+        let first = low < rows.count ? low : nil
         let shots = note.transcript.shots
-        guard let last = shots.last else { return nil }
-        if following && note.recording { return last.path }
-        // Nothing scrolled yet: the page is at its first words.
-        let beats = beats
-        guard let beat = beats.first(where: { $0.id == top }) ?? beats.first else { return nil }
-        return note.transcript.shot(at: beat.start)?.path
+        // At the end of a note being taken, the last picture; else the last one shown before the stretch at the top.
+        let picture = following && note.recording ? shots.last?.path : first.flatMap { shots.isEmpty ? nil : note.transcript.shot(at: rows[$0].beat.start)?.path }
+        if picture != current { current = picture }
+        guard !note.recording, let first, high > 0 else { return reading.set(nil) }
+        var last = first
+        while last + 1 < rows.count, rows[last + 1].top + up < high - 12 { last += 1 }
+        let whole = first == 0 && last == rows.count - 1
+        let from = rows[first].beat.start
+        reading.set(whole ? nil : from...max(from, last + 1 < rows.count ? rows[last + 1].beat.start : note.duration()))
     }
+
+    private func pane(_ tall: CGFloat) -> some View {
+        NoteTextPane(text: text).frame(height: tall)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.scroll)).minY } action: { text.scrolled = $0; read() }
+    }
+
+    /// Of the text's size, so the bar's place is counted from the text's corner.
+    private func bar(_ tall: CGFloat) -> some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear.allowsHitTesting(false)
+            if let chosen = text.chosen { SelectionBar(text: text, chosen: chosen, room: wide).transition(.opacity) }
+        }
+        .frame(height: tall)
+    }
+
+    /// Smaller in a low window, so the words under it are always there.
+    private var figureSize: CGFloat { min(160, max(48, viewport.height - (note.linked ? 130 : 180))) }
 
     /// Pictures shown after the last sentence join the last stretch's mark, rather than hang on an empty row; the next sentence
     /// takes them.
@@ -687,13 +745,18 @@ private struct Transcript: View {
         if note.recording {
             VStack(spacing: 0) {
                 // It hears the microphone: a word said shows at once that it is on, before the first one is read.
-                FigureView(figure: figure).frame(width: figureSize, height: figureSize)
-                    .onAppear { figure.held = true }
-                    .onDisappear { figure.held = false; figure.level = 0 }
+                FigureView(figure: figure, lit: true).frame(width: figureSize, height: figureSize)
                 Text("Listening").font(.system(size: 17, weight: .semibold)).padding(.top, 12)
                 Text("What you say, and what plays on this Mac, appears here as it's said.")
                     .font(.system(size: 13)).foregroundStyle(Style.dim).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: 280).padding(.top, 4)
+                if !note.linked {
+                    Text(note.slides == true ? "If a call begins, it goes in this note, slides too." : "If a call begins, it goes in this note.")
+                        .font(.system(size: 13)).foregroundStyle(Style.dim).multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: 280).padding(.top, 10)
+                }
             }
             .padding(24)
         } else if note.saved?.preface.isEmpty != false {
@@ -702,47 +765,26 @@ private struct Transcript: View {
     }
 }
 
-/// A stretch of a turn: who and when over the turn's first one, then its sentences as one paragraph, the one still being read dimmer.
-private struct BeatView: View {
-    let beat: MeetingTranscript.Beat
-    /// What was searched, marked in the text.
-    let words: [String]
-    let learns: Bool
+/// Where each stretch is in the text: what is scrolled to, and where its speaker's name is a button. Made again only when the text is
+/// another: there are hundreds of them.
+private struct Places: View, Equatable {
+    let rows: [NoteText.Row]
+    let version: Int
     let fixed: Bool
+    let learns: Bool
     let name: (Int, String) -> Void
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            if beat.opens, !beat.lines.isEmpty {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    SpeakerName(speaker: beat.speaker, voice: fixed ? nil : beat.voice, learns: learns, name: name)
-                    Text(verbatim: MeetingTranscript.clock(beat.turnStart)).font(.system(size: 12).monospacedDigit()).foregroundStyle(Style.dim)
-                }
-            }
-            if !beat.lines.isEmpty {
-                Text(paragraph)
-                    .font(.system(size: 15))
-                    .lineSpacing(5)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .accessibilityElement(children: .contain)
-    }
+    nonisolated static func == (a: Places, b: Places) -> Bool { a.version == b.version && a.fixed == b.fixed && a.learns == b.learns }
 
-    private var paragraph: AttributedString {
-        beat.lines.enumerated().reduce(into: AttributedString()) { text, item in
-            var line = AttributedString((item.offset == 0 ? "" : " ") + item.element.text)
-            line.foregroundColor = item.element.final ? Style.ink.opacity(0.92) : Style.dim
-            for word in words {
-                var from = line.startIndex
-                while let found = line[from...].range(of: word, options: [.caseInsensitive, .diacriticInsensitive]) {
-                    line[found].backgroundColor = Style.light
-                    line[found].foregroundColor = Style.inverse
-                    from = found.upperBound
+    var body: some View {
+        ForEach(rows, id: \.beat.id) { row in
+            Color.clear.frame(height: row.height)
+                .overlay(alignment: .topLeading) {
+                    // Over the name as the text has it: only its line under the pointer is seen.
+                    if !fixed, row.beat.opens, let voice = row.beat.voice, !row.lines.isEmpty {
+                        SpeakerName(speaker: row.beat.speaker, voice: voice, learns: learns, name: name).offset(y: row.name.minY)
+                    }
                 }
-            }
-            text += line
         }
     }
 }
@@ -761,7 +803,7 @@ private struct SpeakerName: View {
 
     var body: some View {
         if let voice {
-            Button { asking = true } label: { label.underline(hovering || asking) }
+            Button { asking = true } label: { label.foregroundStyle(.clear).underline(hovering || asking, color: Style.ink) }
                 .buttonStyle(Steady())
                 .onHover { hovering = $0 }
                 .help("Name This Voice")
@@ -873,5 +915,56 @@ private struct MacSoundHint: View {
         .padding(.horizontal, 24)
         .padding(.vertical, 14)
         .background(Style.paper)
+    }
+}
+
+/// Everybody heard in the note so far, small, in the order they came, beside the figure of who is speaking: that one is lit.
+private struct VoiceMap: View {
+    static let most = 6
+    let voices: [HeardVoice]
+    let speaking: Int?
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(voices.suffix(Self.most)) { voice in
+                VoiceprintView(prints: voice.prints).frame(width: 26, height: 26)
+                    .opacity(voice.id == speaking ? 1 : 0.42)
+                    .help(Text(verbatim: voice.name ?? ""))
+                    .transition(.opacity)
+            }
+        }
+        .fixedSize()
+        .animation(Style.fade, value: speaking)
+        .accessibilityElement()
+        .accessibilityLabel(Text("Voices in this note"))
+        .accessibilityValue(Text(verbatim: voices.compactMap(\.name).joined(separator: ", ")))
+    }
+}
+
+/// Asks before a slide is deleted, from wherever on the page it was chosen.
+private struct SlideQuestion: ViewModifier {
+    @Bindable var desk: Desk
+    let note: NoteModel
+    /// A deleted note is only read.
+    let fixed: Bool
+
+    private var asking: Binding<Bool> {
+        Binding(get: { desk.doubted != nil }, set: { if !$0 { desk.doubted = nil } })
+    }
+
+    private var discard: (@MainActor @Sendable (MeetingTranscript.Shot) -> Void)? {
+        if fixed { return nil }
+        return { [desk] (shot: MeetingTranscript.Shot) in desk.doubted = shot }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.discardShot, discard)
+            .alert("Delete this slide?", isPresented: asking, presenting: desk.doubted) { shot in
+                Button("Delete", role: .destructive) { desk.delete(shot, from: note) }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("The picture and the text read in it are deleted right away. This can’t be undone. What was said stays in the note.")
+            }
     }
 }

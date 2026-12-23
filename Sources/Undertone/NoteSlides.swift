@@ -2,41 +2,15 @@ import AppKit
 import SwiftUI
 import UndertoneCore
 
-extension String {
-    /// As the search reads: whatever the case and the accents.
-    func holds(_ word: String) -> Bool { range(of: word, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
-}
-
 extension MeetingTranscript {
     /// The picture on the shared screen at `time`: each stays until the next one.
     func shot(at time: Double) -> Shot? { shots.last { $0.start <= time } }
-
-    /// Where most of the words searched are together: in a sentence, or else on a shared screen.
-    enum Match {
-        case said(Line)
-        case slide(Shot, String)
-    }
-
-    func match(_ query: String) -> Match? {
-        let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
-        guard !words.isEmpty else { return nil }
-        var best: Match?, most = 0
-        /// Whether it has them all: there is nothing better to look for.
-        func weigh(_ text: String, _ match: Match) -> Bool {
-            let count = words.count { text.holds($0) }
-            if count > most { (best, most) = (match, count) }
-            return most == words.count
-        }
-        for line in lines where weigh(line.text, .said(line)) { return best }
-        for shot in shots { for text in shot.text where weigh(text, .slide(shot, text)) { return best } }
-        return best
-    }
 
     /// Whoever spoke while the picture at `index` was shown, a turn each.
     func said(during index: Int) -> [(who: String, text: String)] {
         let from = shots[index].start, until = index + 1 < shots.count ? shots[index + 1].start : .infinity
         return turns.compactMap { turn in
-            let text = turn.lines.filter { $0.start >= from && $0.start < until }.map(\.text).joined(separator: " ")
+            let text = turn.lines.filter { $0.start >= from && $0.start < until }.map(\.plain).joined(separator: " ")
             return text.isEmpty ? nil : (turn.speaker.shown, text)
         }
     }
@@ -194,15 +168,31 @@ private struct PictureEdge: ViewModifier {
     }
 }
 
+private struct DiscardShotKey: EnvironmentKey { static let defaultValue: (@MainActor @Sendable (MeetingTranscript.Shot) -> Void)? = nil }
+
+extension EnvironmentValues {
+    /// Asks whether to delete a picture; nil where it cannot be.
+    var discardShot: (@MainActor @Sendable (MeetingTranscript.Shot) -> Void)? {
+        get { self[DiscardShotKey.self] }
+        set { self[DiscardShotKey.self] = newValue }
+    }
+}
+
 private struct ShotMenu: View {
     @Environment(\.pictures) private var pictures
+    @Environment(\.discardShot) private var discard
     let shot: MeetingTranscript.Shot
-    let open: () -> Void
+    /// Nil when it is open already.
+    let open: (() -> Void)?
 
     var body: some View {
-        Button("Open", action: open)
+        if let open { Button("Open", action: open) }
         Button("Open in Preview") { NSWorkspace.shared.open(pictures.appendingPathComponent(shot.path)) }
         if !shot.text.isEmpty { Button("Copy Text") { Inserter.copy(shot.text.joined(separator: "\n")) } }
+        if let discard {
+            Divider()
+            Button("Delete Slide…", role: .destructive) { discard(shot) }
+        }
     }
 }
 
@@ -224,6 +214,7 @@ struct SlideStage: View {
         VStack(alignment: .leading, spacing: 20) {
             ShotImage(path: shot.path, size: nil)
                 .modifier(PictureEdge(lit: false))
+                .contextMenu { ShotMenu(shot: shot, open: nil) }
                 .matchedGeometryEffect(id: shot.path, in: zoom)
                 .id(shot.path)
                 .transition(.opacity)
@@ -348,11 +339,16 @@ struct ShotImage: View {
 }
 
 @MainActor
-private final class ShotImages {
+final class ShotImages {
     static let shared = ShotImages()
     private let cache = NSCache<NSString, NSImage>()
 
     init() { cache.totalCostLimit = 240 << 20 }
+
+    /// Deleted: no size of it stays in memory.
+    func forget(_ url: URL) {
+        for size in [0, 160, SlideCompanion.pixels, SlideSheet.pixels] { cache.removeObject(forKey: "\(url.path)@\(size)" as NSString) }
+    }
 
     /// Any size of it that is already read.
     func ready(_ url: URL) -> NSImage? {

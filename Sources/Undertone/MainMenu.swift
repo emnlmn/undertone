@@ -70,9 +70,11 @@ final class MainMenu: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         // Among the deleted it goes back; ⌘⌫ in a field is the field's.
         menu.addItem(item(String(localized: "Delete Note"), "\u{8}", when: { [desk, controller] in
-            desk.shelf == .notes && desk.canDelete(desk.note) && !controller.window.writing
+            desk.shelf == .notes && (desk.slide != nil || desk.canDelete(desk.note)) && !controller.window.writing
+        }, title: { [desk] in
+            desk.slide != nil ? String(localized: "Delete Slide…") : String(localized: "Delete Note")
         }) { [desk] in
-            if let file = desk.note?.file { desk.delete(file) }
+            if desk.slide != nil { desk.doubtSlide() } else if let file = desk.note?.file { desk.delete(file) }
         })
         menu.addItem(item(String(localized: "Put Back"), when: { [desk] in desk.shelf == .deleted && desk.gone != nil }) { [desk] in
             if let file = desk.gone?.file { desk.putBack(file) }
@@ -91,10 +93,11 @@ final class MainMenu: NSObject, NSMenuDelegate {
         menu.addItem(system(String(localized: "Paste"), #selector(NSText.paste(_:)), "v"))
         menu.addItem(system(String(localized: "Select All"), #selector(NSText.selectAll(_:)), "a"))
         menu.addItem(.separator())
-        menu.addItem(item(String(localized: "Find in Notes"), "f") { [controller, desk] in
-            controller.window.settle()
-            desk.find()
-        })
+        func text() -> NoteText? { (NSApp.keyWindow?.firstResponder as? NoteTextView)?.text }
+        menu.addItem(item(String(localized: "Highlight"), "h", [.command, .shift], when: { text()?.canMark == true }, title: {
+            text()?.isMarked == true ? String(localized: "Remove Highlight") : String(localized: "Highlight")
+        }) { text()?.mark() })
+        menu.addItem(.separator())
         menu.addItem(item(String(localized: "Search Everywhere"), "k") { [controller] in controller.window.seek() })
         return menu
     }

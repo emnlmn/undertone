@@ -183,7 +183,7 @@ final class Seeker {
                 id: whole.id + "-preface", kind: whole.kind, text: entry.note.preface, line: whole.text + " · " + whole.line, place: whole.place)))
         }
         for beat in transcript.beats where !beat.lines.isEmpty {
-            let text = beat.lines.map(\.text).joined(separator: " "), who = beat.speaker.shown
+            let text = beat.lines.map(\.plain).joined(separator: " "), who = beat.speaker.shown
             out.append(Item(passage: .init(text, about: whole.text + " " + who, date: entry.date), result: Result(
                 id: entry.url.path + beat.id, kind: gone ? .deleted : .said, text: text,
                 line: [who + " " + MeetingTranscript.clock(beat.start), named ? whole.text : nil, day(entry.date)].compactMap(\.self).joined(separator: " · "),

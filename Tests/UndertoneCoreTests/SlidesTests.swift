@@ -133,6 +133,12 @@ import Testing
         // Cameras off: names alone.
         let names = ["Sara Rossi", "Marco Bianchi", "Luca Verdi", "Sara Neri", "Paolo Gallo", "Anna Conti", "You"]
         #expect(!Slides.looksShared(.init(faces: [], lines: names)))
+        // Alone in a Meet call just begun: its own cards are not a slide.
+        let cards = ["08:36 | abc-defg-hij", "La tua riunione è pronta", "Aggiungi altri", "Oppure condividi il link della riunione con le", "persone che vuoi che partecipino",
+                     "meet.google.com/abc-defg-hij", "Le persone che utilizzano questo link della riunione", "devono avere la tua autorizzazione a partecipare.",
+                     "Partecipazione come sara@example.com", "Videocamera non trovata", "Assicurati che la videocamera sia collegata"]
+        #expect(!Slides.looksShared(.init(faces: [], lines: cards)))
+        #expect(Slides.looksShared(.init(faces: [], lines: cards + ["Marco sta presentando"])))
     }
 
     @Test func theSharedAreaIsTheLargestPartOfTheWindow() {

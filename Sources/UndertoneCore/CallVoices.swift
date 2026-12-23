@@ -44,6 +44,9 @@ public struct CallVoices: Sendable {
         return time >= Turns.shortestVoice && over[voice, default: 0] < time * Self.echoShare
     }
 
+    /// Seconds a voice has spoken.
+    public func time(_ voice: Int) -> Double { spoken[voice, default: 0] }
+
     /// More of the voices. Returns the sentences to place now. `macShare` says how much of a stretch the Mac was playing sound
     /// over, from 0 to 1: for the microphone, which hears the speakers too.
     public mutating func hear(_ new: [Turns.Span], until: Double, macShare: (Turns.Span) -> Double = { _ in 0 }) -> [Int] {

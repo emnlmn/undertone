@@ -114,6 +114,52 @@ public struct SavedNote: Sendable, Equatable {
             .joined(separator: "\n")
     }
 
+    /// The file without a picture and the text read in it.
+    public static func removing(shot path: String, from markdown: String) -> String {
+        let windows = markdown.contains("\r\n")
+        var lines = (windows ? markdown.replacingOccurrences(of: "\r\n", with: "\n") : markdown).components(separatedBy: "\n")[...]
+        var out: [String] = [], found = false
+        while let line = lines.popFirst() {
+            guard picture(line)?.path == path else { out.append(line); continue }
+            found = true
+            _ = screenText(&lines)
+            // The empty line that kept it apart goes with it.
+            if out.last?.isEmpty != false, lines.first?.isEmpty == true { lines.removeFirst() }
+        }
+        return found ? out.joined(separator: windows ? "\r\n" : "\n") : markdown
+    }
+
+    /// The file with some sentences of a turn written anew. `texts` are all the sentences of the turn, in order, as they are in the file; nil when they
+    /// are not there any more: it was changed elsewhere.
+    public static func rewording(turn number: Int, _ texts: [(old: String, new: String)], in markdown: String) -> String? {
+        let windows = markdown.contains("\r\n")
+        let whole = windows ? markdown.replacingOccurrences(of: "\r\n", with: "\n") : markdown
+        var from = whole.startIndex, count = -1, body: Range<String.Index>?
+        // The turns with something said, as the transcript counts them.
+        while from < whole.endIndex {
+            let end = whole[from...].firstIndex(of: "\n") ?? whole.endIndex
+            let next = end < whole.endIndex ? whole.index(after: end) : end
+            if turn(String(whole[from..<end])) != nil {
+                if count == number, let open = body { body = open.lowerBound..<from; break }
+                var ahead = next
+                while ahead < whole.endIndex, whole[ahead].isWhitespace { ahead = whole.index(after: ahead) }
+                let line = whole[ahead...].prefix { $0 != "\n" }
+                if !line.isEmpty, turn(String(line)) == nil { count += 1 }
+                if count == number, body == nil { body = next..<whole.endIndex }
+            }
+            from = next
+        }
+        guard let body else { return nil }
+        var out = String(whole[..<body.lowerBound]), at = body.lowerBound
+        for text in texts {
+            guard let place = whole.range(of: text.old, range: at..<body.upperBound) else { return nil }
+            out += whole[at..<place.lowerBound] + text.new
+            at = place.upperBound
+        }
+        out += whole[at...]
+        return windows ? out.replacingOccurrences(of: "\n", with: "\r\n") : out
+    }
+
     // MARK: The pieces of a file
 
     /// `key: value`, one a line; the lines of a longer value are joined to it.
@@ -209,6 +255,8 @@ extension MeetingTranscript {
         public var amount = 0.0
         /// Who said most of it, by their place in `speakers`; nil in silence.
         public var speaker: Int?
+        /// How much each one said, on the measure of `amount`: together they make it.
+        public var parts: [Int: Double] = [:]
     }
 
     /// The shape of a note: its time in `count` equal slices. A sentence is known by its start, so its words are spread from there at
@@ -238,7 +286,8 @@ extension MeetingTranscript {
         let most = amounts.map { $0.values.reduce(0, +) }.max() ?? 0
         guard most > 0 else { return [Slice](repeating: Slice(), count: count) }
         return amounts.map { slice in
-            Slice(amount: slice.values.reduce(0, +) / most, speaker: slice.max { ($0.value, -$0.key) < ($1.value, -$1.key) }?.key)
+            Slice(amount: slice.values.reduce(0, +) / most, speaker: slice.max { ($0.value, -$0.key) < ($1.value, -$1.key) }?.key,
+                  parts: slice.mapValues { $0 / most })
         }
     }
 }

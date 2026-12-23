@@ -60,7 +60,6 @@ final class Desk {
     var gone: NoteModel?
     /// The Notetaker's note: the one being taken, or the last one, which can go on.
     var own: NoteModel?
-    var query = ""
     var filter = NoteLibrary.Filter()
     /// Narrow, there is room for the list or for the page.
     var narrow = false
@@ -99,11 +98,9 @@ final class Desk {
     /// The notes whose days are over are on their way out. It stays so when that fails: once is enough to say it.
     @ObservationIgnored var letting = false
     private(set) var copied = false
-    /// Go up to ask for the keyboard: in the search field, in the title.
-    private(set) var searches = 0
+    /// Goes up to ask for the keyboard in the title.
     private(set) var renames = 0
-    /// The last of each that was answered: a list or a page that comes on for one finds it still to answer.
-    @ObservationIgnored var searched = 0
+    /// The last one answered: a page that comes on for it finds it still to answer.
     @ObservationIgnored var renamed = 0
     var look = Look.chosen { didSet { if keeps { Look.chosen = look }; onLook() } }
     @ObservationIgnored var onLook: () -> Void = {}
@@ -126,6 +123,9 @@ final class Desk {
     let deleted = NoteLibrary(folder: Notes.deleted)
     /// The calm sphere of the empty page, which hears the microphone while a note has no words yet.
     let figure = Figure()
+    /// Who is speaking in the note being taken, once their voice is told from the others, and everybody heard in it.
+    var speaking: HeardVoice?
+    var cast: [HeardVoice] = []
     let actions: Actions
 
     init(actions: Actions) {
@@ -198,12 +198,6 @@ final class Desk {
 
     func toggleDetails() { withAnimation(shapeMotion) { details.toggle() } }
 
-    func find() {
-        go(.notes)
-        if !list { toggleList() }
-        searches += 1
-    }
-
     // MARK: Everything at once
 
     func seek(_ on: Bool = true) {
@@ -238,7 +232,6 @@ final class Desk {
             withAnimation(shapeMotion) {
                 seeking = false
                 // The list has to have it too.
-                query = ""
                 filter = .init()
                 move(result.kind == .deleted ? .deleted : .notes)
                 put(entry)
@@ -252,7 +245,7 @@ final class Desk {
     /// The entries as the list has them, for going up and down.
     var listed: [NoteLibrary.Entry] {
         switch shelf {
-        case .notes: library.groups(query, filter, but: live?.file).flatMap(\.entries)
+        case .notes: library.groups(filter, but: live?.file).flatMap(\.entries)
         case .deleted: deletedNewestFirst
         case .settings: []
         }
@@ -271,7 +264,7 @@ final class Desk {
         return next.url
     }
 
-    /// Esc undoes the last step in: the picture, the list over the page, the search, the shelf, the note.
+    /// Esc undoes the last step in: the picture, the list over the page, the filter, the shelf, the note.
     func back() {
         withAnimation(shapeMotion) {
             if seeking { seek(false) }
@@ -279,7 +272,7 @@ final class Desk {
             else if spot != nil { spot = nil }
             else if sheet { sheet = false }
             else if narrow, listing, shelf == .notes, note != nil { listing = false }
-            else if shelf == .notes, !query.isEmpty || !filter.isEmpty { query = ""; filter = .init() }
+            else if shelf == .notes, !filter.isEmpty { filter = .init() }
             else if shelf == .deleted, gone != nil { gone = nil }
             else if shelf != .notes { go(.notes) }
             else if note != nil, live == nil { note = nil }
@@ -368,6 +361,69 @@ final class Desk {
             try? await Task.sleep(for: .seconds(1.5))
             withAnimation(Style.fade) { copied = false }
         }
+    }
+
+    /// Sentences with other marks in them, by their id: in the note's file, and only there in it.
+    func mark(_ texts: [String: String], in note: NoteModel) {
+        do {
+            if note.recording {
+                for (line, text) in texts { note.transcript.reword(line, to: text) }
+                actions.save(note)
+            } else {
+                var missing = false
+                try note.rewrite { markdown in
+                    var out = markdown
+                    for (number, turn) in note.transcript.turns.enumerated() where turn.lines.contains(where: { texts[$0.id] != nil }) {
+                        guard let next = SavedNote.rewording(turn: number, turn.lines.map { ($0.text, texts[$0.id] ?? $0.text) }, in: out) else { missing = true; return markdown }
+                        out = next
+                    }
+                    return out
+                }
+                if missing { throw CocoaError(.fileReadCorruptFile) }
+                for (line, text) in texts { note.transcript.reword(line, to: text) }
+            }
+        } catch { fail(error) }
+        library.refresh()
+    }
+
+    /// The slide asked about: deleted for good, it is the one thing here that has no way back.
+    var doubted: MeetingTranscript.Shot?
+
+    /// Asks about the slide that is open.
+    func doubtSlide() {
+        guard shelf == .notes else { return }
+        doubted = note?.transcript.shots.first { $0.path == slide }
+    }
+
+    /// The picture and the text read in it, out of the note and off the disk at once, not into the Trash: it can be what nobody should have seen.
+    /// First out of the note's file; then the picture, and if that stays it is said.
+    func delete(_ shot: MeetingTranscript.Shot, from note: NoteModel) {
+        let shots = note.transcript.shots, place = shots.firstIndex(of: shot)
+        do {
+            if note.recording {
+                note.transcript.removeShot(shot.path)
+                actions.save(note)
+                if let file = note.file, try String(contentsOf: file, encoding: .utf8) != note.markdown { throw CocoaError(.fileWriteUnknown) }
+            } else {
+                try note.rewrite { SavedNote.removing(shot: shot.path, from: $0) }
+            }
+            let picture = Notes.folder.appendingPathComponent(shot.path)
+            withAnimation(shapeMotion) {
+                note.transcript.removeShot(shot.path)
+                if slide == shot.path { slide = place.flatMap { shots.indices.contains($0 + 1) ? shots[$0 + 1].path : $0 > 0 ? shots[$0 - 1].path : nil } }
+                if note.transcript.shots.isEmpty { sheet = false }
+            }
+            ShotImages.shared.forget(picture)
+            if FileManager.default.fileExists(atPath: picture.path) { try FileManager.default.removeItem(at: picture) }
+            let folder = picture.deletingLastPathComponent()
+            if folder.standardizedFileURL != Notes.folder.standardizedFileURL, (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.isEmpty == true {
+                try? FileManager.default.removeItem(at: folder)
+            }
+        } catch {
+            let why = error.localizedDescription
+            withAnimation(Style.fade) { notice = .problem(String(localized: "The slide could not be deleted: \(why)")) }
+        }
+        library.refresh()
     }
 
     func canDelete(_ note: NoteModel?) -> Bool { note?.file != nil && note?.recording == false && slide == nil }

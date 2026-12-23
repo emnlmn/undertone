@@ -37,9 +37,23 @@ public enum Slides {
         let text = look.lines.joined(separator: "\n").lowercased()
         if sharingWords.contains(where: text.contains) { return true }
         let faces = look.faces.reduce(0, +)
-        let characters = look.lines.reduce(0) { $0 + $1.count }
-        return faces < 0.08 && look.lines.count >= 6 && characters >= 120
+        // What the call says of itself is not on anybody's screen: alone in a call that has just begun, its cards are all there is to read.
+        let lines = look.lines.filter { line in
+            let line = readable(line)
+            return !callWords.contains { line.contains($0) }
+        }
+        let characters = lines.reduce(0) { $0 + $1.count }
+        return faces < 0.08 && lines.count >= 6 && characters >= 120
     }
+
+    /// What Meet writes on its own cards, in English and Italian, a piece of each line: "Your meeting's ready", with the link to send, and the
+    /// camera that is not there. As `readable` leaves them.
+    static let callWords = [
+        "meet.google.com", "meeting's ready", "meeting’s ready", "add others", "share this meeting link", "want in the meeting", "use this meeting link",
+        "get your permission", "joined as", "camera not found", "make sure your camera", "add claude",
+        "riunione è pronta", "aggiungi altri", "condividi il link", "persone che vuoi", "che utilizzano questo link", "la tua autorizzazione",
+        "partecipazione come", "videocamera non trovata", "assicurati che la videocamera",
+    ].map(readable)
 
     /// What Meet, Zoom and Teams write beside a shared screen, in the interface's languages.
     static let sharingWords = [

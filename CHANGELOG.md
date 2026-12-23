@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 · December 23, 2026
 
 - **A home for your notes.** One window for every note you have taken: open it from the menu with Notes…, search what was said, and start a new one from there. While you record, it stays small beside the call.
 - **The shape of a conversation.** Each note is drawn from who spoke and when. Click it to go to that moment.
@@ -12,6 +12,12 @@
 - **Light and dark.** The window follows your Mac, or stays the way you choose in Settings, under General.
 - **Settings in the same window,** and a full menu bar with everything the window does.
 - **Search everywhere.** ⌘K looks through every note, slide, dictation and setting at once, and opens the note at the very moment.
+- **A call can join a note.** Start a note first and the call after: its sound and its slides go in the same note.
+- **A simpler timeline.** One low row for the whole note, however many people speak. Point at it to see who was speaking, how much of the note is theirs, and everywhere else they spoke.
+- Long notes scroll smoothly.
+- **Select, copy, highlight.** Select across the whole note and mark what matters; highlights are kept in the file as `==words==`.
+- **Whose voice it is, as you hear it.** While a note is taken, the sphere takes the shape of who is speaking, with their name when you have given it one, beside everybody heard so far.
+- **Delete a slide.** The picture and the text read in it go for good, even while you record.
 - **Slides beside the words.** The shared screen stands next to the transcript and changes as you read. Move along the note's shape to look through them, or see them all at once.
 - **Your own shortcuts.** Choose the key you hold to dictate, and the ones for notes, pasting again and naming a voice, in Settings, under Shortcuts. Click one and press the new keys.
 - **Who is in the room, too.** With Tell Voices Apart on in notes, the people at your microphone are told apart like those in the call. Alone, you are still *You*.

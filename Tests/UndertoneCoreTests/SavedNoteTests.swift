@@ -102,6 +102,10 @@ import Testing
         #expect(slices[5].amount == 1)
         #expect(slices[0].amount == 0.5)
         #expect(t.slices(0, duration: 10).isEmpty)
+        // Both in one slice: it is of who said more, and has the part of each.
+        let one = t.slices(1, duration: 100)[0]
+        #expect(one.speaker == 1 && one.amount == 1)
+        #expect(abs(one.parts[0]! - 1.0 / 3) < 0.001 && abs(one.parts[1]! - 2.0 / 3) < 0.001)
         #expect(MeetingTranscript().slices(3, duration: 10) == [.init(), .init(), .init()])
     }
 
@@ -109,5 +113,19 @@ import Testing
         for text in ["", "---", "---\n---", "---\n:\n---\n", "****  · 0:01", "**a** · x", "![](", "![Shared screen · 0:02](a.png)\n<details>\nx", "**You** · 0:01"] {
             _ = SavedNote(markdown: text)
         }
+    }
+
+    @Test func aPictureGoesWithItsTextAndNothingElse() {
+        let text = full(), path = "2026-12-18 11.45.18/0-02.png"
+        let after = SavedNote.removing(shot: path, from: text), note = SavedNote(markdown: after)
+        #expect(!after.contains("0-02.png") && !after.contains("Second line") && !after.contains("a &lt; b"))
+        #expect(note.transcript.shots.map(\.path) == ["2026-12-18 11.45.18/61-40.avif"])
+        #expect(note.transcript.lines.map(\.text) == SavedNote(markdown: text).transcript.lines.map(\.text))
+        var t = SavedNote(markdown: text).transcript
+        t.removeShot(path)
+        #expect(t.markdown(title: note.title, header: .init(started: note.started!, ended: note.ended, voices: t.hasVoices)) == after)
+        #expect(SavedNote.removing(shot: "other.png", from: text) == text)
+        let windows = text.replacingOccurrences(of: "\n", with: "\r\n")
+        #expect(SavedNote.removing(shot: path, from: windows) == after.replacingOccurrences(of: "\n", with: "\r\n"))
     }
 }

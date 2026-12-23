@@ -17,6 +17,8 @@ final class Sculptor {
         var columns: UInt32 = 0, rows: UInt32 = 0
         /// 1 on light paper: ink, thick in the shade, instead of threads of light.
         var turned: Float = 0
+        /// How much a voice bends the calm sphere, 0...1.
+        var swell: Float = 0
     }
 
     private struct Mesh { let columns: Int, rows: Int, count: Int, indices: MTLBuffer }
@@ -70,7 +72,10 @@ final class Sculptor {
         let mesh = points > 150 ? fine : small
         var scene = scene
         // Fewer and thicker on a small body, so they stay threads and never turn into grey.
-        scene.threads = min(3.6 * points.squareRoot(), points / 2.7)
+        // At least five of the screen's pixels from one to the next where they face us: closer they break into steps.
+        // A large one has room for more, but its threads close up towards the edge: there are fewer than would fit.
+        let pixels = points * Float(view.window?.backingScaleFactor ?? 2)
+        scene.threads = min(3.6 * points.squareRoot(), points / 2.7, pixels / 4.6, 2.55 * pixels.squareRoot())
         (scene.columns, scene.rows) = (UInt32(mesh.columns), UInt32(mesh.rows))
         let bumps = Voiceprint.places.enumerated().map { SIMD4<Float>($1, numbers.isEmpty ? 0 : numbers[$0]) }
         encoder.setRenderPipelineState(pipeline)
@@ -87,7 +92,7 @@ final class Sculptor {
     private static let shader = """
     #include <metal_stdlib>
     using namespace metal;
-    struct Scene { float form, time, level, spin, tilt, threads, light, scale; uint columns, rows; float turned; };
+    struct Scene { float form, time, level, spin, tilt, threads, light, scale; uint columns, rows; float turned, swell; };
     struct Point { float4 at [[position]]; float3 normal; float place; float wave; };
 
     vertex Point sculpt(uint id [[vertex_id]], constant Scene &s [[buffer(0)]], constant float4 *bumps [[buffer(1)]]) {
@@ -109,8 +114,14 @@ final class Sculptor {
         float formed = smoothstep(0.0, 1.0, (s.form * 1.4 - place) / 0.4);
         float wave = s.level * sin(place * 34 - s.time * 7) * smoothstep(0.0, 0.1, place) * (1 - place * 0.7);
         float calm = 0.76 + 0.012 * sin(s.time * 1.1 + out.x * 3) + 0.01 * sin(s.time * 0.8 + out.z * 4);
-        float3 p = out * (mix(calm, radius, formed) + wave * 0.022) * s.scale;
-        float3 n = normalize(mix(out, normal, formed));
+        // A voice bends the calm sphere in broad lobes that roll over it; their slope too, so the light goes with them.
+        float3 roll = float3(3.3 * out.x + s.time * 2.3, 3.9 * out.y - s.time * 1.9, 3.0 * out.z + s.time * 2.9);
+        float3 lean = float3(3.3, 3.9, 3.0) * cos(roll);
+        float bend = 0.06 * s.swell, lobes = bend * (sin(roll.x) + sin(roll.y) + sin(roll.z));
+        float3 bentCalm = normalize(out * (calm + lobes) - bend * (lean - dot(lean, out) * out));
+        // Somebody's form bends less: it has to stay theirs.
+        float3 p = out * (mix(calm + lobes, radius + lobes * 0.55, formed) + wave * 0.022) * s.scale;
+        float3 n = normalize(mix(bentCalm, normalize(normal - bend * 0.55 * (lean - dot(lean, out) * out)), formed));
         float a = cos(s.spin), b = sin(s.spin), c = cos(s.tilt), d = sin(s.tilt);
         float3x3 turn = float3x3(float3(1, 0, 0), float3(0, c, d), float3(0, -d, c)) * float3x3(float3(a, 0, -b), float3(0, 1, 0), float3(b, 0, a));
         p = turn * p;
@@ -126,8 +137,9 @@ final class Sculptor {
         float tone = clamp(0.05 + 0.95 * pow(lit, 1.25) + 0.3 * pow(back, 3.0) + in.wave * 0.3, 0.03, 1.0);
         // Printed in dark ink the threads swell in the shade, as on a banknote; what the voice lights, it thins.
         if (s.turned > 0.5) tone = clamp(1.04 - tone, 0.06, 1.0);
-        float x = in.place * s.threads, w = fwidth(x), wide = 0.05 + 0.36 * tone;
-        float ink = 1 - smoothstep(wide - w * 0.7, wide + w * 0.7, abs(fract(x) - 0.5));
+        // Drawn at twice the screen's pixels: a thread is softened over one pixel of the screen, not of the drawing.
+        float x = in.place * s.threads, w = 2 * length(float2(dfdx(x), dfdy(x))), wide = 0.05 + 0.36 * tone;
+        float ink = 1 - smoothstep(wide - w * 0.9, wide + w * 0.9, abs(fract(x) - 0.5));
         // Where the threads are closer than the pixels, their mean.
         ink = mix(ink, 2 * wide, smoothstep(0.45, 1.0, w));
         return float4(mix(s.turned > 0.5 ? float3(0.98, 0.975, 0.96) : float3(0.0196), s.turned > 0.5 ? float3(0.09, 0.085, 0.075) : float3(0.93, 0.92, 0.89), ink * (0.22 + 0.78 * tone) * s.light), 1);
@@ -153,7 +165,11 @@ final class Figure {
     private var gathered = 0.0
     private var known = 0.0
     private var heard = 0.0
+    private var swell = 0.0
     private var pulsing = 0.0
+    /// The bounce: how much larger it is now, and how fast that changes.
+    private var puffed = 0.0
+    private var push = 0.0
     private var spin = 0.4
     private var clock = 0.0
     private var last: Date?
@@ -172,15 +188,24 @@ final class Figure {
         if shape.isEmpty { shape = numbers }
     }
 
+    /// Takes the shape of a voice, or as much of it as is known, or turns into the calm sphere again with none.
+    func become(_ prints: [[Float]], part: Double) {
+        let numbers = Voiceprint.numbers(of: prints)
+        if numbers.isEmpty { self.part = 0 } else { aim(at: numbers); self.part = part }
+    }
+
+    /// A small soft bounce: a voice has turned out to be somebody.
+    func pluff() { push = 2.2; pulse() }
+
     /// One wave of its own: the figure is whole.
     func pulse() { pulsing = 0.45 }
 
     func reset() {
         (part, level, held, target, shape) = (0, 0, false, [], [])
-        (front, gathered, known, heard, pulsing) = (0, 0, 0, 0, 0)
+        (front, gathered, known, heard, pulsing, swell) = (0, 0, 0, 0, 0, 0)
     }
 
-    func scene(at now: Date, still: Bool) -> Sculptor.Scene {
+    func scene(at now: Date, still: Bool, lit: Bool = false) -> Sculptor.Scene {
         // After a pause it goes on from where it was.
         let passed = min(0.05, max(0, now.timeIntervalSince(last ?? now)))
         last = now
@@ -189,18 +214,24 @@ final class Figure {
         for i in shape.indices { shape[i] += (target[i] - shape[i]) * nearer }
         let loading = waiting && now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.6) < 0.7
         ease(&front, to: part, over: 0.35)
-        ease(&gathered, to: held ? 1 : 0, over: held ? 0.09 : 0.3)
+        ease(&gathered, to: held || lit ? 1 : 0, over: held || lit ? 0.09 : 0.3)
         ease(&known, to: target.isEmpty ? 0 : 1, over: 0.3)
         ease(&heard, to: still ? 0 : pulsing > 0 ? 1 : loading ? 0.7 : level, over: 0.09)
+        // Quick to rise and slower to fall: between two words it does not snap back.
+        // What a quiet room gives does not count as a voice.
+        let voice = min(1, max(0, (level - 0.3) / 0.5))
+        ease(&swell, to: still ? 0 : voice, over: voice > swell ? 0.07 : 0.24)
         pulsing = max(0, pulsing - passed)
-        if !still {
+        if still { (puffed, push) = (0, 0) } else {
+            push += (-200 * puffed - 10 * push) * passed
+            puffed += push * passed
             clock += passed
             if turning { spin += passed * (0.12 + 0.5 * heard) }
         }
         return Sculptor.Scene(
             form: Float(front * known), time: Float(clock), level: Float(heard), spin: Float(spin),
             // Calm it is dim; it lights up when it listens, and stays lit as it becomes someone.
-            light: Float(0.5 + 0.5 * max(gathered, front * known, heard)), scale: Float(1 - 0.04 * gathered * (1 - front))
+            light: Float(0.5 + 0.5 * max(gathered, front * known, heard)), scale: Float((1 - 0.04 * gathered * (1 - front)) * (1 + puffed)), swell: Float(swell)
         )
     }
 
@@ -211,10 +242,12 @@ final class Figure {
 struct FigureView: View {
     let figure: Figure
     var paused = false
+    /// It is listening, whatever else the figure is asked for.
+    var lit = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Sculpture(figure: figure, paused: paused, still: reduceMotion)
+        Sculpture(figure: figure, paused: paused, still: reduceMotion, lit: lit)
             .allowsHitTesting(false)
             .overlay { Color.clear.contentShape(Circle()) }
     }
@@ -224,6 +257,7 @@ private struct Sculpture: NSViewRepresentable {
     let figure: Figure
     let paused: Bool
     let still: Bool
+    let lit: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -232,6 +266,7 @@ private struct Sculpture: NSViewRepresentable {
         view.colorPixelFormat = .bgra8Unorm
         view.depthStencilPixelFormat = .depth32Float
         view.sampleCount = 4
+        view.autoResizeDrawable = false
         view.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         view.layer?.isOpaque = false
         view.preferredFramesPerSecond = 60
@@ -240,7 +275,7 @@ private struct Sculpture: NSViewRepresentable {
     }
 
     func updateNSView(_ view: MTKView, context: Context) {
-        (context.coordinator.figure, context.coordinator.still) = (figure, still)
+        (context.coordinator.figure, context.coordinator.still, context.coordinator.lit) = (figure, still, lit)
         view.enableSetNeedsDisplay = paused
         view.isPaused = paused
         if paused { view.needsDisplay = true }
@@ -262,6 +297,7 @@ private struct Sculpture: NSViewRepresentable {
     @MainActor final class Coordinator: NSObject, MTKViewDelegate {
         var figure: Figure?
         var still = false
+        var lit = false
 
         func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
             if view.isPaused { view.needsDisplay = true }
@@ -269,9 +305,18 @@ private struct Sculpture: NSViewRepresentable {
 
         func draw(in view: MTKView) {
             guard let figure, view.bounds.width > 0 else { return }
+            // Behind other windows nothing moves: a note can last for hours. One that stands still is drawn only when asked, so always.
+            if !view.isPaused, view.window?.occlusionState.contains(.visible) == false { return }
             // In a sheet just opened macOS leaves the layer's scale at 0, and nothing would be seen.
-            if let scale = view.window?.backingScaleFactor, view.layer?.contentsScale != scale { view.layer?.contentsScale = scale }
-            var scene = figure.scene(at: Date(), still: still)
+            let scale = view.window?.backingScaleFactor ?? 2
+            if view.layer?.contentsScale != scale { view.layer?.contentsScale = scale }
+            // Twice the pixels each way, brought down by the screen: on a display with one pixel to a point the threads and the edge would be steps.
+            let size = CGSize(width: (view.bounds.width * scale).rounded() * 2, height: (view.bounds.height * scale).rounded() * 2)
+            if view.drawableSize != size { view.drawableSize = size }
+            // A small one is there for a whole note, and half the pictures are enough for it.
+            let pace = view.bounds.width < 100 ? 30 : 60
+            if view.preferredFramesPerSecond != pace { view.preferredFramesPerSecond = pace }
+            var scene = figure.scene(at: Date(), still: still, lit: lit)
             scene.turned = view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0 : 1
             Sculptor.shared?.draw(scene, numbers: figure.numbers, in: view)
         }

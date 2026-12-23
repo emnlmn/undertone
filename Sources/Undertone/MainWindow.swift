@@ -85,8 +85,41 @@ final class MainWindow: NSObject, NSWindowDelegate {
     /// The keyboard is in a field, where ⌘⌫ deletes words and not the note.
     var writing: Bool { ((NSApp.keyWindow ?? window)?.firstResponder as? NSTextView)?.isEditable == true }
 
-    /// The microphone's level, for the sphere.
-    func hear(_ level: Float) { desk.figure.level = Double(level) }
+    /// The levels of the microphone and of the Mac, for the sphere: it follows whoever is louder.
+    func hear(mine: Float? = nil, theirs: Float? = nil) {
+        if let mine { heard.mine = mine }
+        if let theirs { heard.theirs = theirs; heard.at = Date() }
+        // A Mac that plays nothing may say nothing: its last level is not to stay.
+        let mine = heard.mine, theirs = Date().timeIntervalSince(heard.at) < 0.3 ? heard.theirs : 0
+        desk.figure.level = Double(max(mine, theirs))
+        // Whose turn it is: the louder side, once it has been for a moment, so a cough does not take the turn.
+        let louder: MeetingTranscript.Channel = mine >= theirs ? .me : .them
+        if max(mine, theirs) < 0.35 || louder == side { turned = nil } else if let since = turned {
+            if Date().timeIntervalSince(since) > 0.25 { (side, turned) = (louder, nil); show(last[side]) }
+        } else { turned = Date() }
+    }
+
+    /// The voices heard so far. The sphere takes the shape of the one that is speaking, and is the calm one for a voice not told yet.
+    func voices(_ all: [HeardVoice], latest: [MeetingTranscript.Channel: HeardVoice]) {
+        last = latest
+        if all.isEmpty { recognised = [] }
+        if desk.cast != all { desk.cast = all }
+        show(last[side])
+    }
+
+    private func show(_ voice: HeardVoice?) {
+        guard voice != desk.speaking else { return }
+        desk.speaking = voice
+        desk.figure.become(voice?.prints ?? [], part: voice?.part ?? 0)
+        // Once for each person of a note: the moment a voice turns out to be somebody.
+        if let voice, voice.known, let name = voice.name, recognised.insert(name).inserted { desk.figure.pluff() }
+    }
+
+    private var last: [MeetingTranscript.Channel: HeardVoice] = [:]
+    private var recognised: Set<String> = []
+    private var side = MeetingTranscript.Channel.me
+    private var turned: Date?
+    private var heard = (mine: Float(0), theirs: Float(0), at: Date.distantPast)
 
     // MARK: The window
 
@@ -121,7 +154,6 @@ final class MainWindow: NSObject, NSWindowDelegate {
         if desk.shelf == .settings, desk.settings.page == .microphones { MicrophoneOrder.shared.seen() }
         desk.show(desk.live)
         desk.seek(false)
-        desk.query = ""
         desk.filter = .init()
         desk.notice = nil
         Self.inDock(false)
@@ -234,8 +266,9 @@ final class MainWindow: NSObject, NSWindowDelegate {
         if words.contains("light") { window?.appearance = NSAppearance(named: .aqua) }
         if words.contains("dark") { window?.appearance = NSAppearance(named: .darkAqua) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [self] in
+            // `front`: over the other apps' windows, without taking the keyboard from them.
+            if words.contains("front") { window?.orderFrontRegardless() }
             if words.contains("deleted") { desk.go(.deleted) }
-            desk.query = after("search") ?? ""
             desk.filter = .init(kind: words.contains("conversations") ? .conversations : nil, slides: words.contains("pictures"), person: after("person"), tag: after("tag"))
             desk.details = words.contains("details")
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [self] in
@@ -255,11 +288,27 @@ final class MainWindow: NSObject, NSWindowDelegate {
                     }
                 }
             }
+            // `select <word> <count>`: that many letters of the transcript selected from a word; `mark`: and marked; `copied`: and copied text printed.
+            if let word = after("select"), let count = after(word).flatMap(Int.init) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) { [self] in
+                    func find(_ view: NSView?) -> NoteTextView? { (view as? NoteTextView) ?? view?.subviews.lazy.compactMap { find($0) }.first }
+                    guard let view = find(window?.contentView), let text = view.text else { return print("no text") }
+                    view.setSelectedRange(NSRange(location: (view.string as NSString).range(of: word).location, length: count))
+                    if words.contains("copied") { print(text.copied); fflush(stdout) }
+                    if words.contains("mark") { text.mark() } else { text.selected() }
+                }
+            }
+            // `drop`: the first slide deleted, as after the question.
+            if words.contains("drop") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) { [desk] in if let note = desk.note, let shot = note.transcript.shots.first { desk.delete(shot, from: note) } }
+            }
             if words.contains("list") { desk.listing = true }
             if let width = after("wide").flatMap(Double.init) { desk.width = width }
             if words.contains("scrolled") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [self] in window?.contentView.map(scroll) }
             }
+            // `glide`: the transcript scrolled for four seconds, a step for each frame, and how long the steps took.
+            if words.contains("glide") { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [self] in glide() } }
             report()
             // `UNDERTONE_SHOT`: the window drawn into a file by itself, for when the screen is locked. Bodies, drawn in Metal, are missing.
             if let path = ProcessInfo.processInfo.environment["UNDERTONE_SHOT"] {
@@ -273,6 +322,28 @@ final class MainWindow: NSObject, NSWindowDelegate {
                 }
             }
         }
+    }
+
+    private func glide() {
+        func find(_ view: NSView?) -> NoteTextView? { (view as? NoteTextView) ?? view?.subviews.lazy.compactMap { find($0) }.first }
+        guard let content = window?.contentView, let list = find(content)?.enclosingScrollView else { return print("no text") }
+        var took: [Double] = [], y = list.contentView.bounds.minY
+        let start = ProcessInfo.processInfo.systemUptime
+        func step() {
+            let now = ProcessInfo.processInfo.systemUptime
+            y += 24
+            list.contentView.scroll(to: NSPoint(x: 0, y: y))
+            list.reflectScrolledClipView(list.contentView)
+            content.layoutSubtreeIfNeeded()
+            content.displayIfNeeded()
+            CATransaction.flush()
+            took.append((ProcessInfo.processInfo.systemUptime - now) * 1000)
+            if now - start < 4 { return DispatchQueue.main.asyncAfter(deadline: .now() + max(0.001, 1.0 / 60 - took.last! / 1000)) { step() } }
+            let sorted = took.sorted()
+            print("glide: \(took.count) steps in 4 s, \(Int(y)) points, ms: median \(String(format: "%.1f", sorted[sorted.count / 2])), 95% \(String(format: "%.1f", sorted[sorted.count * 95 / 100])), worst \(String(format: "%.1f", sorted.last ?? 0)) at step \(took.firstIndex(of: sorted.last ?? 0) ?? 0), over 17: \(took.filter { $0 > 17 }.count)")
+            fflush(stdout)
+        }
+        step()
     }
 
     /// Every list and page part of the way down, with its scroller showing.
@@ -350,23 +421,17 @@ struct WindowView: View {
 
     /// Beside the window's own buttons, over the list and over the page alike: it never moves from under the pointer.
     private var toggle: some View {
-        HStack(spacing: 0) {
-            SymbolButton(symbol: "sidebar.left", label: desk.list ? "Hide the list" : "Show the list") { desk.toggleList() }
-            // At the other end of the list, when there is one: a page alone needs its whole row.
-            if desk.list {
-                Spacer(minLength: 0)
-                SymbolButton(symbol: "magnifyingglass", label: "Search Everywhere") { desk.seek() }.padding(.trailing, 12).transition(.opacity)
-            }
-        }
-        .padding(.leading, 82)
-        .frame(width: desk.list && !desk.narrow ? desk.listWidth : nil)
-        .frame(height: NotePage.bar)
+        SymbolButton(symbol: "sidebar.left", label: desk.list ? "Hide the list" : "Show the list") { desk.toggleList() }
+            .padding(.leading, 82)
+            .frame(height: NotePage.bar)
     }
 
     /// Every other key is in the menu bar.
     private var keys: some View {
         Group {
             Button("") { desk.back() }.keyboardShortcut(.cancelAction)
+            // The key every app finds with leads to the same search.
+            Button("") { desk.seek() }.keyboardShortcut("f", modifiers: .command)
             if desk.shelf == .settings {
                 ForEach(Array(SettingsPage.allCases.enumerated()), id: \.offset) { index, page in
                     Button("") { desk.settings.page = page }.keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
@@ -508,6 +573,8 @@ struct SymbolButton: View {
     let symbol: String
     let label: LocalizedStringKey
     var small = false
+    /// The keys that do the same, told with the name.
+    var key: String?
     let action: () -> Void
     @State private var hovering = false
     @Environment(\.isEnabled) private var enabled
@@ -524,7 +591,7 @@ struct SymbolButton: View {
         .buttonStyle(PillPress())
         .onHover { hovering = $0 }
         .animation(Style.fade, value: hovering)
-        .help(label)
+        .help(key.map { Text(label) + Text(verbatim: "  " + $0) } ?? Text(label))
         .accessibilityLabel(Text(label))
     }
 }

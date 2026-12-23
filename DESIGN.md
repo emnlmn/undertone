@@ -111,18 +111,19 @@ inside a window has a shadow.
 - **One window (paper, 1040 × 720, or 460 × 620 beside a call; each size keeps its own place):** a list of 288 and its page. The list's
   edge is dragged from 232 to 420 and stays where it is left; pushed well past the slimmest it puts the list away, and two clicks bring back 288. The list has
   three shelves: the notes, Recently Deleted and Settings. The last two are one step in, from the foot of the notes, and slide in from the
-  right; "‹ Notes" stands where "New Note" was. Esc goes back one step.
+  right; "‹ Notes" stands in the row at the top. Esc goes back one step.
 - **What scrolls (in the window):** the list stops short of what is above it and goes out in a fade once there is something above; the
-  scroller is always over the content, never a column that pushes the rows out of line with the search.
-- **Finding a note:** search and filter are one field. The filter is a menu with counts, and offers only what there is: conversations or
-  just you, with slides, people, the owner's `tags`. What is on shows as a capsule under the field, and a click takes it off. Pinned
+  scroller is always over the content, never a column that pushes the rows out of line with it.
+- **Finding a note:** there is one search. The glass over the list opens it, and beside it is the filter. The filter is a menu with counts, and offers only what there is: conversations or
+  just you, with slides, people, the owner's `tags`. What is on shows as a capsule over the list, and a click takes it off. Pinned
   notes stand first, in a group of their own.
 - **Notes:** the light of the chosen row slides between rows. From the menu it opens wide with nothing chosen; a note that starts opens it narrow, where the list
   is behind the button beside the window's own. Rows are 56 tall: the name, or the first thing said, over the time, the length and the note's
-  shape. Above them "New Note", whose place is taken by the note being recorded.
-- **Shape of a note (`Trace`):** its time from left to right: bars in `light` for what was said, the owner above the line and the others
-  below, a dot where nobody spoke. Always drawn from the transcript, never decoration. In the list it tells notes apart; over a note the part on
-  screen is lit and the rest dim, the pointer says when and who, a click goes there.
+  shape. Above them the note being recorded, when there is one.
+- **Shape of a note (`Trace`):** its time from left to right in one low row (24, 18 when narrow): bars in `light` for how much was said, whoever
+  said it, a dot where nobody spoke. Never a row for each voice. Always drawn from the transcript, never decoration. In the list it tells notes
+  apart; over a note the part on screen is lit and the rest dim. The pointer says when, who and how much of the note is theirs, and lights
+  their part of every bar; a click goes there.
 - **Note page:** the title is changed in place. Under it one `dim` line, and behind it the details: the front matter in words, the owner's own
   keys as written, and the voiceprint of everyone known. Text 15 on lines of 680 at most. The transcript follows what is said only while
   it is at the end; scrolled back, a "New text" button takes it there. Searched words are marked black on `light`.
@@ -132,19 +133,28 @@ inside a window has a shadow.
   the shape. "Text | Slides" in the row at the top turns the page into all the pictures at once, each over the first words said meanwhile.
   Opened, a picture grows from where it was and takes the page, over what was said meanwhile and the text read in it, each only if there is any.
   ← and → turn, Esc goes back; the words move only if another picture was turned to. A picture has the faintest edge, since a white screen has none.
-- **The row at the top:** it is about what is on the page, and changes with it: the note's own actions; or the picture's, and nothing of the
+- **The row at the top, over the list:** what is done with all the notes: filter, search, new note, as symbols, so the list begins right under it. Over
+  the page it is never about them.
+- **The row at the top, over the page:** it is about what is on the page, and changes with it: the note's own actions; or the picture's, and nothing of the
   note. Once the words have gone up, the note's name comes into it. A note being taken always shows its time and the way to end it, whatever is open.
 - **The search over everything (⌘K):** a panel under the row at the top, `raised` with a hairline and no shadow, over the page at a quarter of its
   strength. One field; under it what was found by kind, five of each and two from any one note, with the words found in semibold. The light
   goes up and down with the arrows. A result opens the note at that moment, with its words marked; a dictation is copied. Empty, it has the
   last notes.
-- **Search results:** a row says where the word is, in a sentence or on a screen, unless its name already has it.
 - **Nothing open, or nothing said yet:** the calm sphere. It lights as the pointer comes to "Start Note", and while a note has no words
-  it moves with the microphone.
+  it moves with the microphone. From the first words it is in the bottom right corner of the page, 64 wide (52
+  beside a call), and never moves from there: a voice, of anyone in the note, bends it in broad lobes, silence makes it round again. A voice not known yet shapes it little by
+  little, the more it says; the moment it turns out to be somebody there is one small soft bounce, once for each person, and the name comes small under it.
+  A known voice has the same form as in Settings. Beside it, from the second voice on, is everybody heard so far, 26 wide and still, dim but the one speaking. Changing shape with a
+  voice is all it ever says; it does not travel, point or measure.
 - **Who speaks in a note:** a name in semibold over each turn. A voice of the others is a button, underlined under the pointer; a click asks
   who it is, with a field and the known voices, each with its body. Its label may arrive a few seconds after its words: until then the
   sentence goes on with the one speaking, so the text is never held back.
-- **Slides, while recording:** a card's switch: off an empty frame and the word dim, on the frame full and both in `on`.
+- **Slides, while recording:** always there, call or not: a call that begins later goes into the note already open. A card's switch: off an empty frame and the word dim, on the frame full and both in `on`.
+- **Words in a note:** one text, selected across turns. When a selection is let go a small bar comes over it: Highlight (⇧⌘H) and Copy. A highlight is a soft
+  light behind the words, `light` at 24%, never a colour; the words found by a search stay black on `light`. In the file it is `==words==`.
+- **Deleting a slide:** from its own menu, from the row at the top when it is large, or ⌘⌫. It is asked, since it is for good: picture and text go
+  from the disk at once, not into the Trash. What was said stays.
 - **Throwing a note away:** no question asked: it goes to Recently Deleted, and the foot of the list offers Undo for 8 s. There it stays 30 days,
   each row saying how many are left, to be read and put back; then it moves to the Mac's Trash. Undertone never destroys a note.
 - **Menu bar:** there while the window is open, in macOS's own words and order. Everything the window does is in it, and it is the one place

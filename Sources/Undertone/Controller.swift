@@ -37,6 +37,8 @@ final class Controller {
     private var noteShortcut: GlobalShortcut?
     private var pasteShortcut: GlobalShortcut?
     private var gesture = HoldGesture()
+    /// A window opened to be looked at, beside the app in use: the keys and the calls stay that one's, or both would dictate.
+    private static let isPreview = CommandLine.arguments.contains("--preview")
     private var tick: DispatchWorkItem?
     private var session: Session?
     private lazy var notetaker = Notetaker(engine: engine)
@@ -112,10 +114,12 @@ final class Controller {
         overlay.model.onCancel = { [weak self] in self?.handle(.escape) }
         notetaker.onLevel = { [weak self] level in
             self?.overlay.push(level: level)
-            self?.window.hear(level)
+            self?.window.hear(mine: level)
         }
+        notetaker.onVoices = { [weak self] all, latest in self?.window.voices(all, latest: latest) }
+        notetaker.onTheirLevel = { [weak self] level in self?.window.hear(theirs: level) }
         notetaker.onLive = { [weak self] in self?.overlay.setLive() }
-        if #available(macOS 14.2, *) {
+        if !Self.isPreview, #available(macOS 14.2, *) {
             let watch = CallWatch()
             watch.onCall = { [weak self] app, sure in self?.callBegan(app, sure: sure) }
             watch.onEnd = { [weak self] app in self?.callEnded(app) }
@@ -124,9 +128,11 @@ final class Controller {
         }
         updateHint()
 
-        let hotkey = Hotkey(Shortcuts.shared[.dictate]) { [weak self] event in self?.handle(event) }
-        hotkey.install()
-        self.hotkey = hotkey
+        if !Self.isPreview {
+            let hotkey = Hotkey(Shortcuts.shared[.dictate]) { [weak self] event in self?.handle(event) }
+            hotkey.install()
+            self.hotkey = hotkey
+        }
         takeShortcuts()
         Shortcuts.shared.onRelease = { [weak self] release in
             if release { self?.releaseShortcuts() } else { self?.takeShortcuts() }
@@ -165,6 +171,7 @@ final class Controller {
 
     /// The shortcuts as they are chosen now.
     private func takeShortcuts() {
+        guard !Self.isPreview else { return }
         releaseShortcuts()
         let shortcuts = Shortcuts.shared
         if hotkey?.shortcut != shortcuts[.dictate] { hotkey?.shortcut = shortcuts[.dictate] }
@@ -246,6 +253,11 @@ final class Controller {
         return watch.current.first { !$0.isBrowser } ?? watch.current.first
     }
 
+    private func isCalling(_ app: CallApps.App) -> Bool {
+        guard #available(macOS 14.2, *), let watch = callWatch as? CallWatch else { return false }
+        return watch.current.contains { $0.bundleID == app.bundleID }
+    }
+
     /// Whether a call's shared screen is kept in its note. Turning it on asks for Screen Recording.
     var capturesSharedScreens: Bool {
         get { SharedScreen.isOn }
@@ -286,13 +298,36 @@ final class Controller {
     /// A call has begun in `app`. In an app whose calls start a note by themselves, and surely a call, the note starts, with a
     /// few seconds to stop it; otherwise the pill opens into the offer to take notes, once.
     private func callBegan(_ app: CallApps.App, sure: Bool) {
-        guard model == .ready, !notetaker.isRunning, session == nil else { return }
         // A browser seen on a Meet call is named for the call, Meet, from here on: in the offer, the question, the note.
         let app = CallApps.App(name: CallApps.callName(app, sure: sure), bundleID: app.bundleID, isBrowser: app.isBrowser)
+        if notetaker.isRunning { joinNote(app, sure: sure); return }
+        guard model == .ready, session == nil else { return }
         if sure, autoNotes.contains(app.bundleID) {
             autoStart(app)
         } else if offersNotesForCalls, !notOffered.contains(app.bundleID) {
             offerNote(for: app, sure: sure)
+        }
+    }
+
+    /// The note was there before the call: the call goes into it, and nothing is asked but the slides, when they are not kept. The note does
+    /// not end with the call: it did not begin with it.
+    private func joinNote(_ app: CallApps.App, sure: Bool) {
+        guard let note = notetaker.model, noteCall == nil else { return }
+        // The call the note has already keeps it while it goes on, and gives way only to what is surely another.
+        if let now = notetaker.screenCall, now.bundleID != app.bundleID, !sure || isCalling(now) { return }
+        notetaker.join(app)
+        // A browser's microphone that only stayed on may be no call: nothing is said of it.
+        guard sure else { return }
+        log.info("Call on \(app.name, privacy: .public) joined the note")
+        note.call = app.name
+        note.callSince = Date()
+        if note.slides == true {
+            overlay.banner(String(localized: "\(app.name) is in the note, with its slides"), for: 3, recording: true)
+        } else {
+            overlay.banner(String(localized: "\(app.name) is in the note. Slides too?"), action: (String(localized: "Keep Slides"), { [weak self] in
+                self?.capturesSharedScreens = true
+                self?.notetaker.capturesScreen(true)
+            }), for: 8, recording: true)
         }
     }
 
@@ -412,7 +447,7 @@ final class Controller {
     private func resumeNote(_ note: NoteModel) {
         guard !notetaker.isRunning, session == nil, canListen() else { return }
         let microphone = Microphones.current()
-        guard notetaker.resume(note, microphone: microphone) else { return }
+        guard notetaker.resume(note, microphone: microphone, call: currentCall) else { return }
         log.info("Note resumed")
         noteCall = currentCall?.bundleID
         overlay.show(.listening(handsFree: true, note: true, since: note.started))
@@ -530,13 +565,17 @@ final class Controller {
             overlay.show(.listening(handsFree: true, note: true, since: Date().addingTimeInterval(-2)))
             overlay.banner(String(localized: "Zoom notes started automatically"), action: (String(localized: "Stop"), {}), for: 12, recording: true)
         case "notes":
-            // `--preview notes [light|dark] [narrow|least] [list] [scrolled] [deleted] [open <n>] [details] [sheet] [slide] [search <word>] [seek <words> [<n>]] [person <name>] [tag <tag>]`.
+            // `--preview notes [light|dark] [narrow|least] [list] [scrolled] [deleted] [open <n>] [details] [sheet] [slide] [seek <words> [<n>]] [person <name>] [tag <tag>]`.
             window.browse()
             window.preview(CommandLine.arguments)
         case "notewindow":
             // The newest note folder with pictures, read again as a call still recording, to look at the window's layout.
-            let note = NoteModel(started: Date().addingTimeInterval(-530))
-            note.call = "Meet"
+            // `young`: in its first minute.
+            let young = CommandLine.arguments.contains("young")
+            let note = NoteModel(started: Date().addingTimeInterval(young ? -6 : -530))
+            // `alone`: no call yet.
+            note.linked = !CommandLine.arguments.contains("alone")
+            note.call = note.linked ? "Meet" : nil
             note.slides = !CommandLine.arguments.contains("off")
             note.macSound = .heard
             let folders = (try? FileManager.default.contentsOfDirectory(atPath: Notes.folder.path)) ?? []
@@ -579,11 +618,37 @@ final class Controller {
             }
             window.show(note)
             window.preview(CommandLine.arguments)
+            // `known`: a voice that takes shape as it speaks, and at 4 s is the first of the known ones; two others were heard before.
+            if CommandLine.arguments.contains("known") {
+                let people = VoiceNames.shared.book.people
+                func made(_ seed: Int) -> [[Float]] { [(0..<192).map { Float(sin(Double($0 * seed) * 1.7 + Double(seed))) }] }
+                let others = [HeardVoice(id: 1, name: String(localized: "Voice \(1)"), prints: made(3), known: false),
+                              HeardVoice(id: 2, name: people.last?.name ?? "Sara", prints: people.last?.prints ?? made(5), known: true)]
+                let start = Date()
+                Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
+                    MainActor.assumeIsolated {
+                        let t = Date().timeIntervalSince(start), known = t > 4
+                        let me = HeardVoice(id: 10_000, name: known ? people.first?.name : String(localized: "You"), prints: people.first?.prints ?? made(7), known: known,
+                                            part: known ? 1 : min(1, t / 6))
+                        self.window.voices(others + [me], latest: [.me: me])
+                    }
+                }
+            }
+            // `voice`: somebody is heard, in words and pauses.
+            if CommandLine.arguments.contains("voice") {
+                let start = Date()
+                Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { _ in
+                    MainActor.assumeIsolated {
+                        let t = Date().timeIntervalSince(start)
+                        self.window.hear(mine: Float(max(0, sin(t * 2.1)) * (0.55 + 0.4 * abs(sin(t * 9)))))
+                    }
+                }
+            }
             var next = turns
             Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
                 MainActor.assumeIsolated {
                     guard note.recording else { return }
-                    note.transcript.final(next % 2 == 0 ? .them : .me, segment: next, start: Double(next) * 55 + 10,
+                    note.transcript.final(next % 2 == 0 ? .them : .me, segment: next, start: young ? note.duration() - 1.5 : Double(next) * 55 + 10,
                                           text: "Sentence number \(next), said while the window is open.")
                     next += 1
                 }
