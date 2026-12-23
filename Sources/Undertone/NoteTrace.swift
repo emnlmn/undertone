@@ -130,7 +130,7 @@ struct TraceBar: View {
     }
 
     /// "Sara · 31%": who, and how much of all that was said is theirs, when they are not alone.
-    private func who(_ voice: Int, _ slices: [MeetingTranscript.Slice], _ speakers: [MeetingTranscript.Speaker]) -> String? {
+    private func share(of voice: Int, _ slices: [MeetingTranscript.Slice], _ speakers: [MeetingTranscript.Speaker]) -> String? {
         guard speakers.indices.contains(voice) else { return nil }
         let all = slices.reduce(0) { $0 + $1.amount }
         guard speakers.count > 1, all > 0 else { return speakers[voice].shown }
@@ -152,7 +152,7 @@ struct TraceBar: View {
     }
 
     private func mark(at x: CGFloat, _ slices: [MeetingTranscript.Slice], _ speakers: [MeetingTranscript.Speaker]) -> some View {
-        let who = slice(at: x, slices)?.speaker.flatMap { who($0, slices, speakers) }
+        let who = slice(at: x, slices)?.speaker.flatMap { share(of: $0, slices, speakers) }
         let time = MeetingTranscript.clock(x / max(1, width) * duration)
         return ZStack(alignment: .topLeading) {
             Capsule().fill(Style.ink).frame(width: 1.5, height: height + (transcript.shots.isEmpty ? 6 : 14)).offset(x: x - 0.75, y: -3)
