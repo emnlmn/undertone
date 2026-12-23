@@ -40,6 +40,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { controller.setup.voice.play(samples) }
             }
             if CommandLine.arguments.contains("--written") { controller.setup.written = .init(words: 9, seconds: 0.18) }
+            // `--again`: closed and opened once more before the voice, as from Settings.
+            if CommandLine.arguments.contains("--again") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) }?.close() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { controller.showWelcome(at: step) }
+            }
             if CommandLine.arguments[flag + 1] == "tour" { controller.tourWelcome() } else { controller.showWelcome(at: step) }
         }
         self.controller = controller

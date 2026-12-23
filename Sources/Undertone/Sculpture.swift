@@ -261,7 +261,7 @@ private struct Sculpture: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeNSView(context: Context) -> MTKView {
+    func makeNSView(context: Context) -> Stage {
         let view = Stage(frame: .zero, device: Sculptor.shared?.device)
         view.colorPixelFormat = .bgra8Unorm
         view.depthStencilPixelFormat = .depth32Float
@@ -269,25 +269,59 @@ private struct Sculpture: NSViewRepresentable {
         view.autoResizeDrawable = false
         view.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         view.layer?.isOpaque = false
-        view.preferredFramesPerSecond = 60
         view.delegate = context.coordinator
         return view
     }
 
-    func updateNSView(_ view: MTKView, context: Context) {
+    func updateNSView(_ view: Stage, context: Context) {
         (context.coordinator.figure, context.coordinator.still, context.coordinator.lit) = (figure, still, lit)
-        view.enableSetNeedsDisplay = paused
-        view.isPaused = paused
-        if paused { view.needsDisplay = true }
+        view.stands = paused
     }
 
-    static func dismantleNSView(_ view: MTKView, coordinator: Coordinator) {
-        view.isPaused = true
+    static func dismantleNSView(_ view: Stage, coordinator: Coordinator) {
+        view.stands = true
         view.delegate = nil
     }
 
     /// Drawn again when the page turns light or dark, even while it stands still.
-    private final class Stage: MTKView {
+    final class Stage: MTKView {
+        /// It stands still: drawn only when something asks.
+        var stands = false { didSet { run() } }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let center = NotificationCenter.default
+            center.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+            if let window { center.addObserver(self, selector: #selector(run), name: NSWindow.didChangeOcclusionStateNotification, object: window) }
+            run()
+        }
+
+        /// The clock it is drawn by. Not the view's own: that one stops when the window closes, and never starts again when the same window comes
+        /// back, as the welcome's does.
+        private var clock: CADisplayLink?
+
+        /// Behind other windows, or in a closed one, nothing moves: a note can last for hours.
+        @objc private func run() {
+            let moves = !stands && window?.occlusionState.contains(.visible) == true
+            if moves, clock == nil {
+                clock = displayLink(target: self, selector: #selector(tick))
+                clock?.add(to: .main, forMode: .common)
+            } else if !moves {
+                clock?.invalidate()
+                clock = nil
+            }
+            isPaused = true
+            enableSetNeedsDisplay = stands
+            if stands { needsDisplay = true }
+        }
+
+        @objc private func tick() {
+            // A small one is there for a whole note, and half the pictures are enough for it.
+            let pace: Float = bounds.width < 100 ? 30 : 60
+            if clock?.preferredFrameRateRange.preferred != pace { clock?.preferredFrameRateRange = CAFrameRateRange(minimum: pace / 2, maximum: pace, preferred: pace) }
+            draw()
+        }
+
         override func viewDidChangeEffectiveAppearance() {
             super.viewDidChangeEffectiveAppearance()
             needsDisplay = true
@@ -300,22 +334,17 @@ private struct Sculpture: NSViewRepresentable {
         var lit = false
 
         func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
-            if view.isPaused { view.needsDisplay = true }
+            if view.enableSetNeedsDisplay { view.needsDisplay = true }
         }
 
         func draw(in view: MTKView) {
             guard let figure, view.bounds.width > 0 else { return }
-            // Behind other windows nothing moves: a note can last for hours. One that stands still is drawn only when asked, so always.
-            if !view.isPaused, view.window?.occlusionState.contains(.visible) == false { return }
             // In a sheet just opened macOS leaves the layer's scale at 0, and nothing would be seen.
             let scale = view.window?.backingScaleFactor ?? 2
             if view.layer?.contentsScale != scale { view.layer?.contentsScale = scale }
             // Twice the pixels each way, brought down by the screen: on a display with one pixel to a point the threads and the edge would be steps.
             let size = CGSize(width: (view.bounds.width * scale).rounded() * 2, height: (view.bounds.height * scale).rounded() * 2)
             if view.drawableSize != size { view.drawableSize = size }
-            // A small one is there for a whole note, and half the pictures are enough for it.
-            let pace = view.bounds.width < 100 ? 30 : 60
-            if view.preferredFramesPerSecond != pace { view.preferredFramesPerSecond = pace }
             var scene = figure.scene(at: Date(), still: still, lit: lit)
             scene.turned = view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0 : 1
             Sculptor.shared?.draw(scene, numbers: figure.numbers, in: view)

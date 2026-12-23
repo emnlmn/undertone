@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1 · December 23, 2026
+
+- Fixed: opening the welcome a second time, the sphere stood still while you spoke.
+
 ## 0.6.0 · December 23, 2026
 
 - **A home for your notes.** One window for every note you have taken: open it from the menu with Notes…, search what was said, and start a new one from there. While you record, it stays small beside the call.

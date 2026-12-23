@@ -38,7 +38,7 @@ final class Controller {
     private var pasteShortcut: GlobalShortcut?
     private var gesture = HoldGesture()
     /// A window opened to be looked at, beside the app in use: the keys and the calls stay that one's, or both would dictate.
-    private static let isPreview = CommandLine.arguments.contains("--preview")
+    private static let isPreview = CommandLine.arguments.contains("--preview") || CommandLine.arguments.contains("--onboarding")
     private var tick: DispatchWorkItem?
     private var session: Session?
     private lazy var notetaker = Notetaker(engine: engine)
