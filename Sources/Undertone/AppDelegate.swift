@@ -4,10 +4,12 @@ import FluidAudio
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var controller: Controller?
+    private var mainMenu: MainMenu?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.mainMenu = Self.editMenu()
         let controller = Controller()
+        mainMenu = MainMenu(controller: controller)
+        mainMenu?.install()
         controller.start()
         if let flag = CommandLine.arguments.firstIndex(of: "--preview"), CommandLine.arguments.count > flag + 1 {
             let state = CommandLine.arguments[flag + 1]
@@ -47,31 +49,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         controller?.showNote()
         return false
-    }
-
-    @objc private func openSettings() { controller?.showSettings() }
-
-    /// A menu-bar app shows no menu, but its windows still need the Edit menu's key equivalents: without them ⌘V, the way a
-    /// dictation is typed, does nothing in Undertone's own fields (the welcome's try-out, the note window).
-    private static func editMenu() -> NSMenu {
-        let main = NSMenu()
-        let app = NSMenuItem()
-        app.submenu = NSMenu()
-        let settings = NSMenuItem(title: String(localized: "Settings…"), action: #selector(openSettings), keyEquivalent: ",")
-        app.submenu?.addItem(settings)
-        app.submenu?.addItem(withTitle: String(localized: "Quit Undertone"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        main.addItem(app)
-        let edit = NSMenuItem()
-        let menu = NSMenu(title: String(localized: "Edit"))
-        menu.addItem(withTitle: String(localized: "Undo"), action: Selector(("undo:")), keyEquivalent: "z")
-        menu.addItem(withTitle: String(localized: "Redo"), action: Selector(("redo:")), keyEquivalent: "Z")
-        menu.addItem(.separator())
-        menu.addItem(withTitle: String(localized: "Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        menu.addItem(withTitle: String(localized: "Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        menu.addItem(withTitle: String(localized: "Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        menu.addItem(withTitle: String(localized: "Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-        edit.submenu = menu
-        main.addItem(edit)
-        return main
     }
 }

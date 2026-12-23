@@ -1,0 +1,425 @@
+import AppKit
+import SwiftUI
+import UndertoneCore
+
+/// Light, dark, or as the Mac is.
+enum Look: String, CaseIterable {
+    case automatic, light, dark
+
+    static var chosen: Look {
+        get { UserDefaults.standard.string(forKey: "appearance").flatMap(Look.init) ?? .automatic }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "appearance") }
+    }
+
+    var name: String {
+        switch self {
+        case .automatic: String(localized: "Automatic")
+        case .light: String(localized: "Light")
+        case .dark: String(localized: "Dark")
+        }
+    }
+
+    var appearance: NSAppearance? {
+        switch self {
+        case .automatic: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
+/// What is on the window, and everything that can be done from it: the list, the page and the menu bar all ask here, so a thing is
+/// done one way wherever it is asked.
+@Observable @MainActor
+final class Desk {
+    struct Actions {
+        var start: () -> Void
+        var stop: () -> Void
+        var resume: (NoteModel) -> Void
+        var slides: (Bool) -> Void
+        /// Who a voice of the Notetaker's own note is.
+        var name: (Int, String, NoteModel) -> Void
+        /// The note as it is, written to its file.
+        var save: (NoteModel) -> Void
+        var dictations: () -> [Dictation]
+    }
+
+    enum Shelf { case notes, deleted, settings }
+
+    /// Said at the foot of the list: what has just happened.
+    enum Notice: Equatable {
+        /// Deleted, and where it is now, to put it back.
+        case deleted(URL)
+        case problem(String)
+    }
+
+    private(set) var shelf = Shelf.notes
+    /// The note on the page; nil is the way to begin one.
+    var note: NoteModel?
+    /// The one open among the deleted.
+    var gone: NoteModel?
+    /// The Notetaker's note: the one being taken, or the last one, which can go on.
+    var own: NoteModel?
+    var query = ""
+    var filter = NoteLibrary.Filter()
+    /// Narrow, there is room for the list or for the page.
+    var narrow = false
+    var listing = false
+    /// Wide, the list can be put away.
+    var folded = false
+    /// How wide the list is, as the owner left it.
+    var width = UserDefaults.standard.object(forKey: "listWidth") as? Double ?? Desk.usual {
+        didSet { if keeps { UserDefaults.standard.set(width, forKey: "listWidth") } }
+    }
+    /// A preview's choices are not the owner's.
+    @ObservationIgnored var keeps = true
+    /// The window's own width, which the list leaves enough of to the page.
+    var room = 1040.0
+    static let usual = 288.0
+    static let slimmest = 232.0
+    var listWidth: Double { min(max(width, Self.slimmest), max(Self.slimmest, min(420, room - 440))) }
+
+    /// The edge of the list dragged to `x`: pushed well past its slimmest it is put away, and pulled out again it comes back.
+    func drag(to x: Double) {
+        if x < Self.slimmest / 2 {
+            if !folded { toggleList() }
+        } else {
+            let to = min(max(x, Self.slimmest), max(Self.slimmest, min(420, room - 440)))
+            if to != width { width = to }  // before it comes back, so it comes back as wide as it is held
+            if folded { toggleList() }
+        }
+    }
+
+    /// The picture open over the note.
+    var slide: String?
+    /// The note as its pictures, all at once, instead of its words.
+    var sheet = false
+    var details = false
+    var notice: Notice?
+    /// The notes whose days are over are on their way out. It stays so when that fails: once is enough to say it.
+    @ObservationIgnored var letting = false
+    private(set) var copied = false
+    /// Go up to ask for the keyboard: in the search field, in the title.
+    private(set) var searches = 0
+    private(set) var renames = 0
+    /// The last of each that was answered: a list or a page that comes on for one finds it still to answer.
+    @ObservationIgnored var searched = 0
+    @ObservationIgnored var renamed = 0
+    var look = Look.chosen { didSet { if keeps { Look.chosen = look }; onLook() } }
+    @ObservationIgnored var onLook: () -> Void = {}
+
+    /// The search over everything, when it is up.
+    private(set) var seeking = false
+    let seeker = Seeker()
+    /// The place in a note a result led to, with its words marked there.
+    struct Spot: Equatable {
+        let file: URL
+        let time: Double?
+        let picture: String?
+        let forms: [String]
+        let count: Int
+    }
+    private(set) var spot: Spot?
+
+    let settings = SettingsState()
+    let library = NoteLibrary(folder: Notes.folder)
+    let deleted = NoteLibrary(folder: Notes.deleted)
+    /// The calm sphere of the empty page, which hears the microphone while a note has no words yet.
+    let figure = Figure()
+    let actions: Actions
+
+    init(actions: Actions) {
+        self.actions = actions
+        figure.turning = false
+    }
+
+    /// The note on the page now, on whichever shelf.
+    var shown: NoteModel? { shelf == .notes ? note : shelf == .deleted ? gone : nil }
+    var live: NoteModel? { own?.recording == true ? own : nil }
+    var list: Bool { narrow ? listing : !folded }
+
+    private var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    private var slideMotion: Animation { still ? Style.fade : Style.slide }
+    private var shapeMotion: Animation { still ? Style.fade : Style.shape }
+
+    // MARK: Where one is
+
+    func go(_ to: Shelf) {
+        guard to != shelf else { return }
+        withAnimation(shapeMotion) { move(to) }
+    }
+
+    private func move(_ to: Shelf) {
+        guard to != shelf else { return }
+        slide = nil
+        sheet = false
+        notice = nil
+        if shelf == .settings, settings.page == .microphones { MicrophoneOrder.shared.seen() }
+        if to == .deleted { gone = nil }
+        shelf = to
+        // Narrow, one arrives at the list of what is there.
+        if narrow { listing = to != .notes || note == nil }
+    }
+
+    func open(settings page: SettingsPage?) {
+        if let page { settings.page = page }
+        settings.changes += 1
+        go(.settings)
+        if narrow { listing = page == nil }
+    }
+
+    func open(_ entry: NoteLibrary.Entry) {
+        withAnimation(slideMotion) { put(entry) }
+    }
+
+    private func put(_ entry: NoteLibrary.Entry) {
+        spot = nil
+        listing = false
+        slide = nil
+        guard shown?.file != entry.url else { return }
+        sheet = false
+        let model = own.flatMap { $0.file == entry.url && !$0.removed ? $0 : nil } ?? NoteModel(entry.note, file: entry.url, date: entry.date)
+        if shelf == .deleted { gone = model } else { note = model }
+    }
+
+    func show(_ model: NoteModel?) {
+        slide = nil
+        sheet = false
+        listing = false
+        shelf = .notes
+        note = model
+    }
+
+    func toggleList() {
+        withAnimation(shapeMotion) { if narrow { listing.toggle() } else { folded.toggle() } }
+    }
+
+    func toggleSheet() { withAnimation(shapeMotion) { slide = nil; sheet.toggle() } }
+
+    func toggleDetails() { withAnimation(shapeMotion) { details.toggle() } }
+
+    func find() {
+        go(.notes)
+        if !list { toggleList() }
+        searches += 1
+    }
+
+    // MARK: Everything at once
+
+    func seek(_ on: Bool = true) {
+        guard on != seeking else { return }
+        if on { feed() }
+        withAnimation(Style.fade) { seeking = on }
+        if !on { seeker.reset() }
+    }
+
+    func feed() {
+        // A note being taken is saved at every sentence: the library has it like the others.
+        seeker.feed(notes: library.entries, deleted: deleted.entries, dictations: keeps ? actions.dictations() : Self.sample)
+    }
+
+    /// A preview does not show what the owner dictated.
+    private static let sample = [Dictation(date: .now, text: "Ti mando il contratto firmato entro stasera, poi sentiamoci per il budget.", seconds: 5, app: "Mail")]
+
+    func open(_ result: Seeker.Result) {
+        switch result.place {
+        case .dictation(let text): seeker.copy(text, of: result.id)
+        case .settings(let page):
+            withAnimation(shapeMotion) {
+                seeking = false
+                settings.page = page
+                move(.settings)
+                listing = false
+            }
+            seeker.reset()
+        case .note(let entry, let time, let picture):
+            let count = (spot?.count ?? 0) + 1
+            // All in one: with an animation for each, a part of the window now and then stayed as it was.
+            withAnimation(shapeMotion) {
+                seeking = false
+                // The list has to have it too.
+                query = ""
+                filter = .init()
+                move(result.kind == .deleted ? .deleted : .notes)
+                put(entry)
+                sheet = false
+                spot = Spot(file: entry.url, time: time, picture: picture, forms: result.forms, count: count)
+            }
+            seeker.reset()
+        }
+    }
+
+    /// The entries as the list has them, for going up and down.
+    var listed: [NoteLibrary.Entry] {
+        switch shelf {
+        case .notes: library.groups(query, filter, but: live?.file).flatMap(\.entries)
+        case .deleted: deletedNewestFirst
+        case .settings: []
+        }
+    }
+
+    var deletedNewestFirst: [NoteLibrary.Entry] { deleted.entries.sorted { $0.added > $1.added } }
+
+    /// The next or the one before; from nothing, the first.
+    @discardableResult
+    func step(_ by: Int) -> URL? {
+        let entries = listed
+        guard !entries.isEmpty else { return nil }
+        let now = entries.firstIndex { $0.url == shown?.file }
+        let next = entries[now.map { min(max(0, $0 + by), entries.count - 1) } ?? 0]
+        open(next)
+        return next.url
+    }
+
+    /// Esc undoes the last step in: the picture, the list over the page, the search, the shelf, the note.
+    func back() {
+        withAnimation(shapeMotion) {
+            if seeking { seek(false) }
+            else if slide != nil { slide = nil }
+            else if spot != nil { spot = nil }
+            else if sheet { sheet = false }
+            else if narrow, listing, shelf == .notes, note != nil { listing = false }
+            else if shelf == .notes, !query.isEmpty || !filter.isEmpty { query = ""; filter = .init() }
+            else if shelf == .deleted, gone != nil { gone = nil }
+            else if shelf != .notes { go(.notes) }
+            else if note != nil, live == nil { note = nil }
+        }
+    }
+
+    // MARK: What is done to a note
+
+    /// The open note's file changed in another app, or here: the page follows it.
+    func followFiles() {
+        if let changed = follow(note, in: library) { withAnimation(Style.fade) { note = changed.note } }
+        if let changed = follow(gone, in: deleted) { withAnimation(Style.fade) { gone = changed.note } }
+    }
+
+    /// Nil when there is nothing to change on the page; a note read again changes by itself.
+    private func follow(_ note: NoteModel?, in library: NoteLibrary) -> (note: NoteModel?, Void)? {
+        guard let note, note.saved != nil, let file = note.file, library.ready else { return nil }
+        guard let entry = library.entries.first(where: { $0.url == file }) else {
+            return FileManager.default.fileExists(atPath: file.path) ? nil : (nil, ())
+        }
+        if entry.note != note.saved { note.read(entry.note) }
+        return nil
+    }
+
+    /// Recording goes on in it, so its words come back on the page.
+    func resume(_ note: NoteModel) {
+        slide = nil
+        sheet = false
+        actions.resume(note)
+    }
+
+    func beginRename() {
+        guard shelf == .notes, note != nil else { return }
+        listing = false
+        renames += 1
+    }
+
+    func rename(_ note: NoteModel, to title: String) {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, title != note.title, !note.removed else { return }
+        let before = note.title
+        note.title = title
+        change(note, undo: { note.title = before }) { SavedNote.retitled($0, to: title) }
+    }
+
+    func pin(_ note: NoteModel) {
+        note.pinned.toggle()
+        let pinned = note.pinned
+        change(note, undo: { note.pinned = !pinned }) { SavedNote.setting("pinned", to: pinned ? "true" : nil, in: $0) }
+    }
+
+    func pin(_ entry: NoteLibrary.Entry) { pin(model(of: entry)) }
+
+    private func model(of entry: NoteLibrary.Entry) -> NoteModel {
+        [note, own].compactMap(\.self).first { $0.file == entry.url && !$0.removed } ?? NoteModel(entry.note, file: entry.url, date: entry.date)
+    }
+
+    /// While it is taken every sentence writes the whole file; after, only what changed in it.
+    private func change(_ note: NoteModel, undo: () -> Void, _ edit: (String) -> String) {
+        if note.recording { actions.save(note); return }
+        do {
+            try note.rewrite(edit)
+            library.refresh()
+        } catch {
+            undo()
+            fail(error)
+        }
+    }
+
+    func name(_ voice: Int, _ name: String, in note: NoteModel) {
+        guard note.saved != nil else { actions.name(voice, name, note); return }
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let label = note.transcript.voices.first(where: { $0.voice == voice })?.speaker.label, let file = note.file else { return }
+        do {
+            try note.rewrite { SavedNote.relabelled($0, from: label, to: name) }
+            note.read(SavedNote(markdown: try String(contentsOf: file, encoding: .utf8)))
+            library.refresh()
+        } catch { fail(error) }
+    }
+
+    /// As the file is: it may have words of the owner's. A note with nothing in it has no file.
+    func copy(_ note: NoteModel) {
+        Inserter.copy(note.file.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? note.markdown)
+        withAnimation(Style.fade) { copied = true }
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            withAnimation(Style.fade) { copied = false }
+        }
+    }
+
+    func canDelete(_ note: NoteModel?) -> Bool { note?.file != nil && note?.recording == false && slide == nil }
+
+    /// Into the deleted notes, for 30 days. In the list the next note takes its place, so several can be looked at and let go.
+    func delete(_ url: URL) {
+        guard live?.file != url else { return }
+        let entries = listed, place = entries.firstIndex { $0.url == url }
+        do {
+            let now = try NoteLibrary.move(url, to: Notes.deleted)
+            if let own, own.file == url { own.removed = true; own.canResume = false }
+            withAnimation(slideMotion) {
+                if note?.file == url {
+                    note = nil
+                    if !narrow, let place, entries.count > 1 { open(entries[place + 1 < entries.count ? place + 1 : place - 1]) }
+                    if narrow { listing = true }
+                }
+                notice = .deleted(now)
+            }
+        } catch { fail(error, moving: true) }
+        library.refresh()
+        deleted.refresh()
+    }
+
+    func putBack(_ url: URL) {
+        do {
+            let now = try NoteLibrary.move(url, to: Notes.folder)
+            if let own, own.file == now { own.removed = false }
+            withAnimation(slideMotion) {
+                if gone?.file == url { gone = nil }
+                notice = nil
+            }
+        } catch { fail(error, moving: true) }
+        library.refresh()
+        deleted.refresh()
+    }
+
+    /// Before their days are over: into the Mac's Trash, where they can still be found.
+    func discard(_ urls: [URL]) {
+        Task {
+            do {
+                try await NoteLibrary.discard(urls)
+                withAnimation(slideMotion) { if let file = gone?.file, urls.contains(file) { gone = nil } }
+                letting = false
+            } catch { fail(error, moving: true) }
+            deleted.refresh()
+        }
+    }
+
+    private func fail(_ error: Error, moving: Bool = false) {
+        let why = error.localizedDescription
+        let words = moving ? String(localized: "The note could not be moved: \(why)") : String(localized: "The note could not be saved: \(why)")
+        withAnimation(Style.fade) { notice = .problem(words) }
+    }
+}

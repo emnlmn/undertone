@@ -85,6 +85,28 @@ public struct MeetingTranscript: Sendable, Equatable {
 
     public init() {}
 
+    /// A transcript as a file has it (`SavedNote`): a turn is one line, and a label says who spoke, not on which side.
+    init(turns: [SavedTurn], shots: [Shot]) {
+        self.shots = shots.sorted { $0.start < $1.start }
+        var known: [String: Int] = [:]
+        for (segment, turn) in turns.enumerated() {
+            let text = turn.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { continue }
+            let mine = turn.label == Speaker.me.label
+            var line = Line(channel: mine ? .me : .them, segment: segment, start: turn.start, text: text, final: true)
+            if !mine, turn.label != Speaker.them.label {
+                let voice = known[turn.label] ?? 1_000 + known.count
+                if known[turn.label] == nil {
+                    known[turn.label] = voice
+                    heard[.them, default: []].append(voice)
+                    if turn.label.hasPrefix("Voice "), let number = Int(turn.label.dropFirst(6)) { numbers[voice] = number } else { names[voice] = turn.label }
+                }
+                line.voice = voice
+            }
+            insert(line)
+        }
+    }
+
     public var isEmpty: Bool { !lines.contains { $0.final } }
 
     /// A partial: the open sentence's text so far. Ignored once the line is final.
@@ -279,9 +301,12 @@ public struct MeetingTranscript: Sendable, Equatable {
         public var timeZone: TimeZone
         /// The labels are more than You and Them: a voice's number, or a name.
         public var voices: Bool
+        /// Kept above the others in the list. Written only when it is.
+        public var pinned: Bool
 
-        public init(started: Date, ended: Date?, timeZone: TimeZone = .current, voices: Bool = false) {
+        public init(started: Date, ended: Date?, timeZone: TimeZone = .current, voices: Bool = false, pinned: Bool = false) {
             self.voices = voices
+            self.pinned = pinned
             self.started = started
             self.ended = ended
             self.timeZone = timeZone
@@ -303,6 +328,7 @@ public struct MeetingTranscript: Sendable, Equatable {
                 out += "ended: \(f.string(from: ended))\n"
                 out += "duration: \(max(0, Int(ended.timeIntervalSince(started).rounded())))\n"
             }
+            if pinned { out += "pinned: true\n" }
             return out + "---\n"
         }
     }

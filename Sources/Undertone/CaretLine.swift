@@ -242,6 +242,7 @@ private final class CaretPanel: NSPanel {
         hasShadow = false
         hidesOnDeactivate = false
         ignoresMouseEvents = true
+        appearance = NSAppearance(named: .darkAqua)
         isMovable = false
         animationBehavior = .none
         sharingType = .none

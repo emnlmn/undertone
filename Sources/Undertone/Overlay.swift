@@ -651,6 +651,7 @@ private final class PillPanel: NSPanel {
         hasShadow = false
         hidesOnDeactivate = false
         becomesKeyOnlyIfNeeded = true
+        appearance = NSAppearance(named: .darkAqua)
         isMovable = false
         animationBehavior = .none
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
@@ -735,15 +736,34 @@ private final class FirstMouseHostingView<Content: View>: NSHostingView<Content>
 
 // MARK: Style
 
+///
+/// The window of the notes and the settings can be light: there the same sheet is turned over, near-black ink on the warm off-white. The
+/// island, its cards and the welcome are always dark, and say so on their windows.
 enum Style {
-    static let dim = Color.white.opacity(0.56)
-    /// The cards' ground: near-black, flat, with no rim.
-    static let paper = Color(white: 0.02)
-    /// The answer's fill in a card: a warm off-white, softer than paper white on near-black.
-    static let light = Color(red: 0.93, green: 0.92, blue: 0.89)
-    static let record = Color(red: 1, green: 0.27, blue: 0.23)
+    /// Text and symbols on paper.
+    static let ink = tone(.white, NSColor(srgbRed: 0.09, green: 0.085, blue: 0.075, alpha: 1))
+    /// What is written on `light`.
+    static let inverse = tone(.black, .white)
+    static let dim = tone(NSColor(white: 1, alpha: 0.56), NSColor(srgbRed: 0.09, green: 0.085, blue: 0.075, alpha: 0.64))
+    /// The ground: near-black, flat, with no rim.
+    static let paper = Color(nsColor: ground)
+    static let ground = dynamic(NSColor(white: 0.02, alpha: 1), NSColor(srgbRed: 0.98, green: 0.975, blue: 0.96, alpha: 1))
+    /// The answer's fill in a card: a warm off-white, softer than paper white on near-black. On light paper, the ink.
+    static let light = tone(NSColor(srgbRed: 0.93, green: 0.92, blue: 0.89, alpha: 1), NSColor(srgbRed: 0.09, green: 0.085, blue: 0.075, alpha: 1))
+    /// The light on the row that is chosen.
+    static let chosen = tone(NSColor(srgbRed: 0.93, green: 0.92, blue: 0.89, alpha: 0.17), NSColor(srgbRed: 0.35, green: 0.29, blue: 0.12, alpha: 0.13))
+    /// Over the page, solid: a row in the hand, a label at the pointer, an arrow on a picture.
+    static let raised = tone(NSColor(white: 0.15, alpha: 1), .white)
+    static let record = tone(NSColor(srgbRed: 1, green: 0.27, blue: 0.23, alpha: 1), NSColor(srgbRed: 0.86, green: 0.15, blue: 0.11, alpha: 1))
     /// A switch that is on, and only that: a fresh green, bright on paper.
-    static let on = Color(red: 0.24, green: 0.86, blue: 0.55)
+    static let on = tone(NSColor(srgbRed: 0.24, green: 0.86, blue: 0.55, alpha: 1), NSColor(srgbRed: 0.04, green: 0.5, blue: 0.28, alpha: 1))
+
+    static func tone(_ dark: NSColor, _ light: NSColor) -> Color { Color(nsColor: dynamic(dark, light)) }
+
+    static func dynamic(_ dark: NSColor, _ light: NSColor) -> NSColor {
+        NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light }
+    }
+
     /// The capsule's change of shape: quick, settling without a bounce.
     static let shape = Animation.spring(response: 0.3, dampingFraction: 0.86)
     static let fade = Animation.easeOut(duration: 0.15)
@@ -1430,6 +1450,10 @@ struct NameField: View {
     var quiet = false
     @State private var hovering = false
     @FocusState private var focused: Bool
+    @Environment(\.colorScheme) private var scheme
+
+    /// While it has the keyboard the field is the other way round from the page: said in plain colours, since its own scheme is turned.
+    private var dark: Bool { active == (scheme == .dark) }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -1439,14 +1463,14 @@ struct NameField: View {
                 // Its own placeholder: the system's is too dark to read on paper, whatever colour it is given.
                 .background(alignment: .leading) {
                     if name.isEmpty {
-                        Text("Name").foregroundStyle(active ? .black.opacity(0.6) : .white.opacity(0.6)).accessibilityHidden(true)
+                        Text("Name").foregroundStyle((dark ? Color.black : .white).opacity(0.6)).accessibilityHidden(true)
                     }
                 }
-                .foregroundStyle(active ? .black : .white)
-                .tint(active ? .black : .white)
+                .foregroundStyle(dark ? .black : .white)
+                .tint(dark ? .black : .white)
                 .focused($focused)
                 // The system's selection for dark text on light, or for the reverse.
-                .environment(\.colorScheme, active ? .light : .dark)
+                .environment(\.colorScheme, dark ? .light : .dark)
             if let key {
                 Text(verbatim: key).fontWeight(.heavy).foregroundStyle(Style.dim).accessibilityHidden(true)
             }
@@ -1456,7 +1480,7 @@ struct NameField: View {
         .frame(height: quiet ? 28 : large ? 32 : 30)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(active ? Style.light : .white.opacity(quiet ? (hovering ? 0.13 : 0) : hovering ? 0.2 : 0.13))
+                .fill(active ? Style.light : Style.ink.opacity(quiet ? (hovering ? 0.13 : 0) : hovering ? 0.2 : 0.13))
         )
         .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .onTapGesture { focused = true }
@@ -1464,17 +1488,19 @@ struct NameField: View {
         .pointerStyleText()
         .animation(Style.fade, value: active)
         .animation(Style.fade, value: hovering)
-        .onChange(of: active, initial: true) { _, now in if now { Self.markSelection() } }
+        .onChange(of: active, initial: true) { _, now in if now { Self.markSelection(onLight: scheme == .dark) } }
     }
 
     /// The system's selection is nearly white, lost on the off-white of a field being edited: here it is a darker shade of the
     /// field, under words that stay black, since macOS puts its own grey there while the window is not in front. SwiftUI has no
     /// word for it, so it is told to the text view that does the editing.
-    private static func markSelection() {
+    private static func markSelection(onLight: Bool) {
         DispatchQueue.main.async {
             for window in NSApp.windows {
                 guard let editor = window.firstResponder as? NSTextView, editor.isFieldEditor else { continue }
-                editor.selectedTextAttributes = [.backgroundColor: NSColor(red: 0.66, green: 0.63, blue: 0.55, alpha: 1), .foregroundColor: NSColor.black]
+                editor.selectedTextAttributes = onLight
+                    ? [.backgroundColor: NSColor(red: 0.66, green: 0.63, blue: 0.55, alpha: 1), .foregroundColor: NSColor.black]
+                    : [.backgroundColor: NSColor(red: 0.45, green: 0.43, blue: 0.38, alpha: 1), .foregroundColor: NSColor.white]
             }
         }
     }
@@ -1783,7 +1809,12 @@ private struct RoundButton: View {
     }
 }
 
-/// A press in the pill: the control dims and gives a little, and lifts a touch under the pointer.
+/// A row or a word to click, that stays as it is while the mouse is down: macOS's plain style fades it.
+struct Steady: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label }
+}
+
+/// A button with a ground: a little lighter under the pointer, and nothing more while it is held down. It acts when it is let go.
 struct PillPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         Pressable(configuration: configuration)
@@ -1792,14 +1823,10 @@ struct PillPress: ButtonStyle {
     private struct Pressable: View {
         let configuration: ButtonStyleConfiguration
         @State private var hovering = false
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
         var body: some View {
             configuration.label
-                .brightness(hovering && !configuration.isPressed ? 0.06 : 0)
-                .opacity(configuration.isPressed ? 0.72 : 1)
-                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.95 : 1)
-                .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+                .brightness(hovering ? 0.06 : 0)
                 .onHover { hovering = $0 }
         }
     }

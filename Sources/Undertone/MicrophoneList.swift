@@ -43,7 +43,7 @@ struct MicrophoneList: View {
             // The light on the one in use slides from row to row. The row in the hand carries its own.
             if let winner, winner != drag?.uid, let slot = slots[winner] {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Style.light.opacity(0.17))
+                    .fill(Style.chosen)
                     .frame(height: Self.height)
                     .offset(y: CGFloat(slot) * Self.pitch)
                     .animation(motion, value: slot)
@@ -141,14 +141,14 @@ private struct MicrophoneRow: View {
                 .frame(width: 18)
             Image(systemName: symbol)
                 .font(.system(size: 17))
-                .foregroundStyle(.white.opacity(canHear ? 1 : 0.38))
+                .foregroundStyle(Style.ink.opacity(canHear ? 1 : 0.38))
                 .frame(width: 28, height: 28)
                 .background { if !reduceMotion { ring } }
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
                     Text(verbatim: microphone.name)
                         .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(canHear ? .white : Style.dim)
+                        .foregroundStyle(canHear ? Style.ink : Style.dim)
                         .lineLimit(1)
                         .truncationMode(.middle)
                     if isNew {
@@ -157,12 +157,12 @@ private struct MicrophoneRow: View {
                             .foregroundStyle(Style.light)
                             .padding(.horizontal, 7)
                             .frame(height: 17)
-                            .background(Capsule().fill(Style.light.opacity(0.17)))
+                            .background(Capsule().fill(Style.chosen))
                             .fixedSize()
                     }
                 }
                 Text(verbatim: words)
-                    .font(.system(size: 13, weight: inUse ? .semibold : .regular))
+                    .font(.system(size: 13))
                     .foregroundStyle(inUse ? Style.light : Style.dim)
                     .lineLimit(1)
                     .contentTransition(.opacity)
@@ -176,13 +176,13 @@ private struct MicrophoneRow: View {
                     .contentShape(Rectangle())
             }
             .menuStyle(.button)
-            .buttonStyle(.plain)
+            .buttonStyle(Steady())
             .menuIndicator(.hidden)
             .fixedSize()
             .opacity(hovering || ringed ? 1 : 0)
             Image(systemName: "line.3.horizontal")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white.opacity(hovering || held ? 0.8 : 0.38))
+                .foregroundStyle(Style.ink.opacity(hovering || held ? 0.8 : 0.38))
         }
         .padding(.leading, 8)
         .padding(.trailing, 14)
@@ -191,11 +191,11 @@ private struct MicrophoneRow: View {
             let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
             if held {
                 // In the hand it floats over the others, so it is solid and casts the one soft shadow.
-                shape.fill(Color(white: 0.11))
+                shape.fill(Style.raised)
                     .overlay { shape.fill(Style.light.opacity(inUse ? 0.17 : 0)) }
-                    .shadow(color: .black.opacity(0.4), radius: 14, y: 6)
+                    .shadow(color: .black.opacity(0.3), radius: 14, y: 6)
             } else {
-                shape.fill(.white.opacity(hovering && !inUse ? 0.06 : 0))
+                shape.fill(Style.ink.opacity(hovering && !inUse ? 0.06 : 0))
             }
         }
         .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Style.light, lineWidth: ringed ? 2 : 0) }

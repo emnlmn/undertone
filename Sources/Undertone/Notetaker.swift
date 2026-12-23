@@ -31,13 +31,60 @@ final class NoteModel {
     /// Ended, kept, and still the Notetaker's last note: it can go on.
     var canResume = false
 
+    /// The file it was read from, for a note taken before; nil for the Notetaker's own.
+    var saved: SavedNote?
+    /// In the Trash: nothing writes it again.
+    var removed = false
+    /// Kept above the others in the list.
+    var pinned = false
+
     init(started: Date) {
         self.started = started
         title = String(localized: "Note · ") + Self.titleDate.string(from: started)
     }
 
+    /// A note taken before, from its file.
+    init(_ saved: SavedNote, file: URL, date: Date) {
+        started = saved.started ?? date
+        title = ""
+        self.file = file
+        read(saved)
+    }
+
+    /// The file as it is now: changed here, or in another app.
+    func read(_ saved: SavedNote) {
+        self.saved = saved
+        title = saved.title.isEmpty ? String(localized: "Note · ") + Self.titleDate.string(from: started) : saved.title
+        pinned = saved.pinned
+        ended = saved.ended ?? started.addingTimeInterval(saved.duration)
+        if transcript != saved.transcript { transcript = saved.transcript }
+    }
+
+    /// Seconds from its start to its end, or to now.
+    func duration(at now: Date = Date()) -> Double { saved?.duration ?? max(0, (ended ?? now).timeIntervalSince(started)) }
+
+    /// The title is the one every note begins with: a kind and a moment, not a name the owner gave.
+    var untitled: Bool { Self.isDefault(title, for: started) }
+
+    /// As the interface says it: that first title in today's language, whatever the file was written in.
+    var shownTitle: String { untitled ? String(localized: "Note · ") + Self.titleDate.string(from: started) : title }
+
+    nonisolated static func isDefault(_ title: String, for date: Date) -> Bool {
+        let time = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return title.isEmpty || title.contains(" · ") && title.hasSuffix(String(format: "%02d:%02d", time.hour ?? 0, time.minute ?? 0))
+    }
+
+    /// Changes the note's file and only what `edit` changes in it: the owner may have written in it since.
+    func rewrite(_ edit: (String) -> String) throws {
+        guard let file else { return }
+        let before = try String(contentsOf: file, encoding: .utf8), after = edit(before)
+        guard after != before else { return }
+        try after.write(to: file, atomically: true, encoding: .utf8)
+        if before == written { written = after }
+    }
+
     var markdown: String {
-        transcript.markdown(title: title, header: .init(started: started, ended: ended, voices: transcript.hasVoices))
+        transcript.markdown(title: title, header: .init(started: started, ended: ended, voices: transcript.hasVoices, pinned: pinned))
     }
 
     /// The file as it was last written, to see whether the owner has changed it since.
@@ -291,7 +338,7 @@ final class Notetaker {
     /// Writes the note as Markdown in the Notes folder, once it has a line. `target` is a note that may have ended: a picture's
     /// text can arrive after.
     func save(_ target: NoteModel? = nil) {
-        guard keeps, let model = target ?? model, !model.transcript.isEmpty || !model.transcript.shots.isEmpty else { return }
+        guard keeps, let model = target ?? model, !model.removed, !model.transcript.isEmpty || !model.transcript.shots.isEmpty else { return }
         let url = model.file ?? Notes.url(for: model.started)
         do {
             try FileManager.default.createDirectory(at: Notes.folder, withIntermediateDirectories: true)

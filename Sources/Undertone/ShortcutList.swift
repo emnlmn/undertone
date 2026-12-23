@@ -18,7 +18,7 @@ struct ShortcutList: View {
             // The light on the one that listens slides from row to row.
             if let slot = shortcuts.listening.flatMap({ actions.firstIndex(of: $0) }) {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Style.light.opacity(0.17))
+                    .fill(Style.chosen)
                     .frame(height: Self.height)
                     .offset(y: CGFloat(slot) * Self.pitch)
                     .animation(motion, value: slot)
@@ -55,7 +55,7 @@ private struct ShortcutRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: Shortcuts.name(action)).font(.system(size: 14, weight: .medium)).lineLimit(1)
                 Text(verbatim: words)
-                    .font(.system(size: 13, weight: listening && shortcuts.refusal != nil ? .semibold : .regular))
+                    .font(.system(size: 13))
                     .foregroundStyle(listening ? Style.light : Style.dim)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -70,7 +70,7 @@ private struct ShortcutRow: View {
                     .contentShape(Rectangle())
             }
             .menuStyle(.button)
-            .buttonStyle(.plain)
+            .buttonStyle(Steady())
             .menuIndicator(.hidden)
             .fixedSize()
             .opacity((hovering || ringed) && !listening ? 1 : 0)
@@ -81,7 +81,7 @@ private struct ShortcutRow: View {
         .padding(.trailing, 14)
         .frame(maxHeight: .infinity)
         .background {
-            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(hovering && !listening ? 0.06 : 0))
+            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Style.ink.opacity(hovering && !listening ? 0.06 : 0))
         }
         .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Style.light, lineWidth: ringed && !listening ? 2 : 0) }
         .contentShape(Rectangle())
@@ -187,21 +187,25 @@ private struct KeyCap: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let travel: CGFloat = 3
+    private static let face = Style.tone(NSColor(white: 0.2, alpha: 1), .white)
+    private static let side = Style.tone(NSColor(white: 0.12, alpha: 1), NSColor(srgbRed: 0.8, green: 0.785, blue: 0.75, alpha: 1))
+    private static let lit = Style.tone(NSColor(white: 0.32, alpha: 1), .white)
+    private static let litSide = Style.tone(NSColor(white: 0.24, alpha: 1), NSColor(srgbRed: 0.7, green: 0.68, blue: 0.63, alpha: 1))
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         Text(verbatim: text)
             .font(.system(size: 14, weight: .semibold))
             .lineLimit(1)
-            .foregroundStyle(down ? .black : .white)
+            .foregroundStyle(down ? Style.inverse : Style.ink)
             .opacity(empty ? 0 : 1)
             .padding(.horizontal, 10)
             .frame(minWidth: 34, minHeight: 32)
-            .background { shape.fill(down ? Style.light : Color(white: onLight ? 0.32 : 0.2)).opacity(empty ? 0 : 1) }
+            .background { shape.fill(down ? Style.light : onLight ? Self.lit : Self.face).opacity(empty ? 0 : 1) }
             .offset(y: down ? Self.travel : 0)
             .padding(.bottom, Self.travel)
             .background(alignment: .bottom) {
-                shape.fill(down ? Style.light.opacity(0.5) : Color(white: onLight ? 0.24 : 0.12)).frame(height: 32).opacity(empty ? 0 : 1)
+                shape.fill(down ? Style.light.opacity(0.5) : onLight ? Self.litSide : Self.side).frame(height: 32).opacity(empty ? 0 : 1)
             }
             .overlay {
                 if empty {

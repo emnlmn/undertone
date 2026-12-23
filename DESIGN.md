@@ -49,6 +49,11 @@ gradient. It is quiet by default and exact when it speaks: a word count, a time,
 The world is dark on purpose. It sits over every app the owner uses, light or dark, and must read as one object above
 them, the way the Mac's own notch does.
 
+**The window is the exception.** The notes and the settings are read for minutes, not glanced at, so their window follows the Mac, or
+the choice in Settings: dark, or the same sheet turned over, near-black ink on the warm off-white. Every colour is a token of `Style`
+with both values; none is written in place. In light, `on` and `record` are deeper, to be read on paper, and the voiceprint is printed
+in ink: its threads swell in the shade instead of in the light. The island, its cards, the caret line and the welcome stay dark.
+
 **The One Paper Rule.** Every surface of Undertone is `paper`. A second tone is the lit state under the pointer
 (`lit`), never a second surface.
 
@@ -85,7 +90,8 @@ inside a window has a shadow.
 ## Motion
 
 - **Shape:** spring, response 0.3, damping 0.86: quick, settling without a bounce.
-- **Slide:** spring, response 0.26, damping 0.8, for the light moving between buttons.
+- **Slide:** spring, response 0.26, damping 0.8, for the light moving between buttons. Only the light moves: the words under it stay still, so a
+  choice never changes their weight or size, only their colour.
 - **Fade:** ease-out 0.15 s.
 - **Focus:** content arrives out of a 5 pt blur at 0.94 scale and leaves the same way.
 - Every repeating motion stops under Reduce Motion; the state is still shown.
@@ -102,18 +108,48 @@ inside a window has a shadow.
   draining fill, a bar or a countdown in words.
 - **Switch in a card:** a mark and a word, no box: dim when off, `on` green when on, the `lit` light under the pointer
   (Slides: a slide in viewfinder corners that close on it).
-- **Note window (native, system light or dark):** 460 × 560 the first time, on the right of the screen beside the call; the
-  transcript in one column, 680 wide at most. A shared screen is only a mark in the left margin, at the sentence it was
-  shown before (a turn is cut there into stretches 6 apart, so it reads on); pictures shown between the same two sentences
-  are one mark with their count. A click opens them large, one at a time with arrows, with their text to select and copy. Above, a filmstrip of every picture under the toolbar: the one of the part being read lit, the others at half;
-  a click on a frame scrolls the transcript to it, and scrolling moves the light. The transcript follows what is said only
-  while it is at the end; scrolled back, a floating "New text" button takes it there.
-- **Who speaks in a note:** a name in the accent colour over each turn. A voice of the others is a button, underlined under the
-  pointer; a click asks who it is, with a field and the voices already known. Its label may arrive a few seconds after its
-  words: until then the sentence goes on with the one speaking, so the text is never held back.
-- **Slides in the note's toolbar:** one plain button with two states, like a card's switch: off an empty frame and the
-  word in grey, on the frame full and the word in `on` green. No switch inside a button, no green fill.
-- **Settings (paper, 840 × 660):** five pages beside a list of 15, 42 tall, whose light slides to the one open; no Save, a
+- **One window (paper, 1040 × 720, or 460 × 620 beside a call; each size keeps its own place):** a list of 288 and its page. The list's
+  edge is dragged from 232 to 420 and stays where it is left; pushed well past the slimmest it puts the list away, and two clicks bring back 288. The list has
+  three shelves: the notes, Recently Deleted and Settings. The last two are one step in, from the foot of the notes, and slide in from the
+  right; "‹ Notes" stands where "New Note" was. Esc goes back one step.
+- **What scrolls (in the window):** the list stops short of what is above it and goes out in a fade once there is something above; the
+  scroller is always over the content, never a column that pushes the rows out of line with the search.
+- **Finding a note:** search and filter are one field. The filter is a menu with counts, and offers only what there is: conversations or
+  just you, with slides, people, the owner's `tags`. What is on shows as a capsule under the field, and a click takes it off. Pinned
+  notes stand first, in a group of their own.
+- **Notes:** the light of the chosen row slides between rows. From the menu it opens wide with nothing chosen; a note that starts opens it narrow, where the list
+  is behind the button beside the window's own. Rows are 56 tall: the name, or the first thing said, over the time, the length and the note's
+  shape. Above them "New Note", whose place is taken by the note being recorded.
+- **Shape of a note (`Trace`):** its time from left to right: bars in `light` for what was said, the owner above the line and the others
+  below, a dot where nobody spoke. Always drawn from the transcript, never decoration. In the list it tells notes apart; over a note the part on
+  screen is lit and the rest dim, the pointer says when and who, a click goes there.
+- **Note page:** the title is changed in place. Under it one `dim` line, and behind it the details: the front matter in words, the owner's own
+  keys as written, and the voiceprint of everyone known. Text 15 on lines of 680 at most. The transcript follows what is said only while
+  it is at the end; scrolled back, a "New text" button takes it there. Searched words are marked black on `light`.
+- **Shared screens in a note:** one time, drawn once. Under the note's shape a thin line is cut in chapters, one for each picture, from when it
+  came up to the next; the one of the part being read is lit. That picture stands beside the words, the only one on the page: it changes as
+  one reads, and follows the pointer along the shape. Before the first one it waits, dimmed. Under 620 of page it is a small frame at the end of
+  the shape. "Text | Slides" in the row at the top turns the page into all the pictures at once, each over the first words said meanwhile.
+  Opened, a picture grows from where it was and takes the page, over what was said meanwhile and the text read in it, each only if there is any.
+  ← and → turn, Esc goes back; the words move only if another picture was turned to. A picture has the faintest edge, since a white screen has none.
+- **The row at the top:** it is about what is on the page, and changes with it: the note's own actions; or the picture's, and nothing of the
+  note. Once the words have gone up, the note's name comes into it. A note being taken always shows its time and the way to end it, whatever is open.
+- **The search over everything (⌘K):** a panel under the row at the top, `raised` with a hairline and no shadow, over the page at a quarter of its
+  strength. One field; under it what was found by kind, five of each and two from any one note, with the words found in semibold. The light
+  goes up and down with the arrows. A result opens the note at that moment, with its words marked; a dictation is copied. Empty, it has the
+  last notes.
+- **Search results:** a row says where the word is, in a sentence or on a screen, unless its name already has it.
+- **Nothing open, or nothing said yet:** the calm sphere. It lights as the pointer comes to "Start Note", and while a note has no words
+  it moves with the microphone.
+- **Who speaks in a note:** a name in semibold over each turn. A voice of the others is a button, underlined under the pointer; a click asks
+  who it is, with a field and the known voices, each with its body. Its label may arrive a few seconds after its words: until then the
+  sentence goes on with the one speaking, so the text is never held back.
+- **Slides, while recording:** a card's switch: off an empty frame and the word dim, on the frame full and both in `on`.
+- **Throwing a note away:** no question asked: it goes to Recently Deleted, and the foot of the list offers Undo for 8 s. There it stays 30 days,
+  each row saying how many are left, to be read and put back; then it moves to the Mac's Trash. Undertone never destroys a note.
+- **Menu bar:** there while the window is open, in macOS's own words and order. Everything the window does is in it, and it is the one place
+  that holds the keys.
+- **Settings (in the window):** five pages on lines of 600 at most, beside a list of 14, 40 tall, whose light slides to the one open; no Save, a
   change is made as it is chosen. Title 28, section 17, row 14 with a `dim` line of 13 where the name is not enough. Every
   section has a name and is held together by space alone: 20 inside it, 44 between two, never boxes or hairlines. A switch
   is 42 × 24: off an outline, on a full `on` track with the knob cut out in `paper`; only the switch takes the click, and
@@ -135,7 +171,7 @@ inside a window has a shadow.
   almost gone in the shade, as on a banknote. The weight of the line does the shading: no gradient, no glass, no second colour.
   Not yet a voice, it is a dim calm sphere. Fewer and thicker threads on a small one, so they never turn into grey. It is never
   decoration for something that is not that voice.
-- **Known voices (Settings, Voices):** three to a row, 128 wide, with only the name under it. The body takes its shape once; under the
+- **Known voices (Settings, Voices):** as many to a row as fit, 128 wide, with only the name under it. The body takes its shape once; under the
   pointer it speaks and turns; still otherwise. No box until the name is pointed at, and "…" with the rest at the corner, there with
   the pointer.
 - **The welcome:** four moments round one figure, the owner's voiceprint, which stays on stage and changes size as the words under
@@ -146,6 +182,8 @@ inside a window has a shadow.
 - **Add a Voice (Settings):** the first card among the known voices, the calm sphere with a plus; it opens the welcome's figure in a
   sheet, for another person.
 - **Pills and switches:** the welcome and Settings share them: `PrimaryButton`, `QuietButton`/`SmallLabel`, `SwitchTrack`.
+- **Held down:** nothing changes while the mouse is down, on a row or a button: no fade, no shrinking. There is the light under the pointer,
+  and the change itself when it is let go.
 - **Whose window it is (Settings):** at the foot of the list, the mark, "Undertone" and the version.
 - **Voices model on its way (Settings):** just above it, under every page, in a place kept for it: four rings that never settle, lit from
   the middle out as it downloads, crossed by a wave as it is prepared, still for 2 s once ready, then gone. What a page says

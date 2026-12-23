@@ -4,235 +4,99 @@ import ServiceManagement
 import SwiftUI
 import UndertoneCore
 
-/// The settings: one window of the island's paper, five pages, no Save. A change is made the moment it is chosen. Everything
-/// works from the keyboard: ⌘1 to ⌘5 for the pages, Tab through a page, Space for a switch, Esc or ⌘W to close.
-@MainActor
-final class SettingsWindow: NSObject, NSWindowDelegate {
-    enum Page: String, CaseIterable {
-        case general, microphones, shortcuts, dictation, voices
+/// The settings' pages. No Save: a change is made the moment it is chosen. Everything works from the keyboard: ⌘1 to ⌘5 for the
+/// pages, Tab through a page, Space for a switch, Esc back to the notes.
+enum SettingsPage: String, CaseIterable {
+    case general, microphones, shortcuts, dictation, voices
 
-        var title: String {
-            switch self {
-            case .general: String(localized: "General")
-            case .microphones: String(localized: "Microphones")
-            case .shortcuts: String(localized: "Shortcuts")
-            case .dictation: String(localized: "Dictation and Notes")
-            case .voices: String(localized: "Voices")
-            }
-        }
-
-        var symbol: String {
-            switch self {
-            case .general: "gearshape.fill"
-            case .microphones: "mic.fill"
-            case .shortcuts: "keyboard.fill"
-            case .dictation: "waveform"
-            case .voices: "person.wave.2.fill"
-            }
+    var title: String {
+        switch self {
+        case .general: String(localized: "General")
+        case .microphones: String(localized: "Microphones")
+        case .shortcuts: String(localized: "Shortcuts")
+        case .dictation: String(localized: "Dictation and Notes")
+        case .voices: String(localized: "Voices")
         }
     }
 
-    /// The page shown, and a count that goes up when a setting may have changed elsewhere: they live in UserDefaults, Core Audio
-    /// and macOS, which SwiftUI does not watch.
-    @Observable @MainActor
-    final class State {
-        var page = Page.general
-        var changes = 0
-        /// A new voice is being recorded, over the page.
-        var adding = false
-    }
-
-    private unowned let controller: Controller
-    private let state = State()
-    private var window: NSWindow?
-    private var timer: Timer?
-
-    init(controller: Controller) {
-        self.controller = controller
-    }
-
-    func show(_ page: Page? = nil, front: Bool = true) {
-        if let page { state.page = page }
-        if CommandLine.arguments.contains("--add-voice") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [state] in state.adding = true } }
-        let window = self.window ?? make()
-        self.window = window
-        state.changes += 1
-        // A microphone plugged in, a permission given in System Settings, the voices model getting ready.
-        timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.state.changes += 1 }
+    var symbol: String {
+        switch self {
+        case .general: "gearshape.fill"
+        case .microphones: "mic.fill"
+        case .shortcuts: "keyboard.fill"
+        case .dictation: "waveform"
+        case .voices: "person.wave.2.fill"
         }
-        if front {
-            NSApp.activate()
-            window.makeKeyAndOrderFront(nil)
-        } else {
-            window.orderFrontRegardless()
-        }
-        settle()
-    }
-
-    /// What each page needs as it comes. AppKit gives the keyboard to the first control of a page, which may be a person's name:
-    /// nothing has it until Tab or a click. Where rows are dragged, the paper must not drag the window with them.
-    private func settle() {
-        window?.isMovableByWindowBackground = state.page != .microphones
-        DispatchQueue.main.async { [weak self] in self?.window?.makeFirstResponder(nil) }
-    }
-
-    private func make() -> NSWindow {
-        let window = NSWindow(
-            contentRect: NSRect(origin: .zero, size: SettingsView.size),
-            styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false
-        )
-        window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
-        window.title = String(localized: "Undertone Settings")
-        window.isMovableByWindowBackground = true
-        window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.backgroundColor = NSColor(white: 0.02, alpha: 1)
-        window.standardWindowButton(.miniaturizeButton)?.isHidden = true
-        window.standardWindowButton(.zoomButton)?.isHidden = true
-        window.delegate = self
-        let host = NSHostingView(rootView: SettingsView(controller: controller, state: state) { [weak self] in
-            self?.window?.performClose(nil)
-        } settle: { [weak self] in
-            self?.settle()
-        })
-        // The page runs under the clear title bar: without this the window grows by its height.
-        host.safeAreaRegions = []
-        window.contentView = host
-        window.center()
-        return window
-    }
-
-    /// Another window or app has the keyboard: a new shortcut is not waited for any more.
-    func windowDidResignKey(_ notification: Notification) { Shortcuts.shared.cancel() }
-
-    func windowWillClose(_ notification: Notification) {
-        timer?.invalidate()
-        timer = nil
-        // A name half written is kept: the field gives up the keyboard, which saves it.
-        window?.makeFirstResponder(nil)
-        if state.page == .microphones { MicrophoneOrder.shared.seen() }
     }
 }
 
-// MARK: The window
+/// The page shown, and a count that goes up when a setting may have changed elsewhere: they live in UserDefaults, Core Audio
+/// and macOS, which SwiftUI does not watch.
+@Observable @MainActor
+final class SettingsState {
+    var page = SettingsPage.general {
+        didSet { if oldValue == .microphones, page != .microphones { MicrophoneOrder.shared.seen() } }
+    }
+    var changes = 0
+    /// A new voice is being recorded, over the page.
+    var adding = false
+}
 
-private struct SettingsView: View {
-    static let size = CGSize(width: 840, height: 660)
-
+/// The page chosen in the list.
+struct SettingsPages: View {
     let controller: Controller
-    let state: SettingsWindow.State
-    let close: () -> Void
-    let settle: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var lit
+    let state: SettingsState
+    let desk: Desk
 
     var body: some View {
-        HStack(spacing: 0) {
-            sidebar
-            ScrollView {
-                VStack(alignment: .leading, spacing: 44) {
-                    Text(state.page.title)
-                        .font(.system(size: 28, weight: .semibold))
-                        .tracking(-0.5)
-                        .padding(.bottom, -8)
-                        .accessibilityAddTraits(.isHeader)
-                    page
-                }
-                .padding(.top, 44)
-                .padding(.bottom, 48)
-                .padding(.leading, 36)
-                .padding(.trailing, 48)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 44) {
+                Text(state.page.title)
+                    .font(.system(size: 28, weight: .semibold))
+                    .tracking(-0.5)
+                    .padding(.bottom, -8)
+                    .accessibilityAddTraits(.isHeader)
+                page
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .id(state.page)
-            .transition(.opacity)
+            .padding(.top, NotePage.bar + 11)
+            .padding(.bottom, 48)
+            .padding(.horizontal, desk.narrow ? 24 : 40)
+            .frame(maxWidth: 680, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(OverlayScroller())
         }
-        .frame(width: Self.size.width, height: Self.size.height)
-        .background(Style.paper)
-        .foregroundStyle(.white)
-        .tint(Style.light)
-        .background { shortcuts }
-        .onChange(of: state.page) { settle() }
-    }
-
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(SettingsWindow.Page.allCases, id: \.self) { page in
-                let on = state.page == page
-                Button { go(page) } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: page.symbol).font(.system(size: 15, weight: .medium)).frame(width: 22)
-                        Text(page.title).font(.system(size: 15, weight: on ? .semibold : .medium)).lineLimit(1)
-                        Spacer(minLength: 0)
-                    }
-                    .foregroundStyle(on ? .white : .white.opacity(0.62))
-                    .padding(.horizontal, 12)
-                    .frame(height: 42)
-                    .background {
-                        if on {
-                            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Style.light.opacity(0.17))
-                                .matchedGeometryEffect(id: "lit", in: lit)
-                        }
-                    }
-                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(on ? .isSelected : [])
+        .scrollBounceBehavior(.basedOnSize)
+        // Under the window's buttons the page goes out in a fade.
+        .mask {
+            VStack(spacing: 0) {
+                Color.clear.frame(height: NotePage.bar - 14)
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 18)
+                Color.black
             }
-            Spacer()
-            VoicesStatus(status: Voices.status)
-                .padding(.bottom, 10)
-            // Whose settings these are: the window has no title.
-            HStack(spacing: 10) {
-                MarkView(fill: 1, size: 16)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(verbatim: "Undertone").font(.system(size: 13, weight: .semibold))
-                    Text("Version \(Updates.currentVersion)").font(.system(size: 12)).foregroundStyle(Style.dim)
-                }
-            }
-            .padding(.leading, 10)
-            .accessibilityElement(children: .combine)
         }
-        .padding(.top, 56)
-        .padding(.bottom, 24)
-        .padding(.horizontal, 16)
-        .frame(width: 256)
+        .id(state.page)
+        .transition(.opacity)
+        // AppKit gives the keyboard to the first control of a page, which may be a person's name: nothing has it until Tab or a click.
+        .onAppear { DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) } }
+        // A shortcut is not waited for on another page.
+        .onChange(of: state.page) { Shortcuts.shared.cancel() }
+        .onDisappear { Shortcuts.shared.cancel() }
     }
 
     @ViewBuilder private var page: some View {
         switch state.page {
-        case .general: GeneralPage(controller: controller, state: state)
+        case .general: GeneralPage(controller: controller, state: state, desk: desk)
         case .microphones: MicrophonesPage(order: MicrophoneOrder.shared, state: state)
         case .shortcuts: ShortcutsPage()
         case .dictation: DictationPage(controller: controller, state: state)
         case .voices: VoicesPage(names: VoiceNames.shared, state: state)
         }
     }
-
-    private func go(_ page: SettingsWindow.Page) {
-        withAnimation(reduceMotion ? Style.fade : Style.slide) { state.page = page }
-    }
-
-    private var shortcuts: some View {
-        Group {
-            ForEach(Array(SettingsWindow.Page.allCases.enumerated()), id: \.offset) { index, page in
-                Button("") { go(page) }.keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
-            }
-            Button("", action: close).keyboardShortcut("w", modifiers: .command)
-            Button("", action: close).keyboardShortcut(.cancelAction)
-        }
-        .opacity(0)
-        .accessibilityHidden(true)
-    }
 }
 
 /// The voices model on its way, at the foot of the list, whatever page is open: nothing on a page moves for it. Gone a moment
 /// after it is ready; if it failed it stays, with the way to try again.
-private struct VoicesStatus: View {
+struct VoicesStatus: View {
     let status: Voices.Status
     /// It has just become ready, and says so.
     @State private var arrived = false
@@ -247,7 +111,7 @@ private struct VoicesStatus: View {
                     }
                     Text(words).monospacedDigit().lineLimit(1).contentTransition(.numericText())
                     if status.state == .failed {
-                        Button("Retry") { Voices.apply() }.buttonStyle(.plain).fontWeight(.semibold).foregroundStyle(.white)
+                        Button("Retry") { Voices.apply() }.buttonStyle(Steady()).fontWeight(.semibold).foregroundStyle(Style.ink)
                     }
                 }
                 .font(.system(size: 13))
@@ -287,7 +151,8 @@ private struct VoicesStatus: View {
 
 private struct GeneralPage: View {
     let controller: Controller
-    let state: SettingsWindow.State
+    let state: SettingsState
+    let desk: Desk
 
     private func changed() { state.changes += 1 }
 
@@ -295,6 +160,7 @@ private struct GeneralPage: View {
         // Read here, in the page: read by the window alone, SwiftUI finds the page's inputs unchanged and leaves it as it was.
         let _ = state.changes
         Group {
+            Section("Appearance", line: "For this window. The indicator at the top of the screen is always dark.") { LookPicker(desk: desk) }
             Section("Your Voice", line: "The language and words used to transcribe what you say.") {
                 Choice(title: "Spoken Language", line: "Detected automatically. Choose one only if it gets confused with a similar language.",
                        value: SpokenLanguage.chosen.map(SpokenLanguage.name) ?? String(localized: "Automatic")) {
@@ -327,7 +193,7 @@ private struct GeneralPage: View {
 
 private struct MicrophonesPage: View {
     let order: MicrophoneOrder
-    let state: SettingsWindow.State
+    let state: SettingsState
 
     var body: some View {
         Group {
@@ -361,7 +227,7 @@ private struct ShortcutsPage: View {
 
 private struct DictationPage: View {
     let controller: Controller
-    let state: SettingsWindow.State
+    let state: SettingsState
 
     /// The calls notes can start in by themselves, and the apps each is seen in: Meet in any browser, so always listed; the
     /// others only when installed.
@@ -418,7 +284,7 @@ private struct DictationPage: View {
 
 private struct VoicesPage: View {
     let names: VoiceNames
-    let state: SettingsWindow.State
+    let state: SettingsState
 
     /// The voices of the last dictation or note with no name yet.
     private var unnamed: [VoiceNames.Heard] { names.last.filter { $0.name == nil } }
@@ -451,7 +317,7 @@ private struct VoicesPage: View {
                 }
             }
             Section("Known Voices", line: "The people recognized in your dictations and notes. Only the voiceprint is kept, on this Mac, not the audio.") {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 24), count: 3), spacing: 32) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 24)], spacing: 32) {
                     AddVoiceCard { state.adding = true }
                     ForEach(names.book.people, id: \.name) { person in
                         PersonCard(person: person, names: names)
@@ -493,6 +359,64 @@ private struct Section<Content: View>: View {
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The three looks, each as a small window of its own: a click dresses this one at once.
+private struct LookPicker: View {
+    let desk: Desk
+    @Namespace private var ring
+
+    var body: some View {
+        HStack(spacing: 20) {
+            ForEach(Look.allCases, id: \.self) { look in
+                let on = desk.look == look
+                Button { withAnimation(Style.slide) { desk.look = look } } label: {
+                    VStack(spacing: 8) {
+                        ZStack {
+                            if look == .automatic {
+                                Sheet(dark: false)
+                                Sheet(dark: true).mask { GeometryReader { Rectangle().frame(width: $0.size.width / 2).offset(x: $0.size.width / 2) } }
+                            } else { Sheet(dark: look == .dark) }
+                        }
+                        .frame(width: 112, height: 72)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Style.ink.opacity(0.16), lineWidth: 1) }
+                        .padding(4)
+                        .overlay { if on { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Style.light, lineWidth: 2).matchedGeometryEffect(id: "ring", in: ring) } }
+                        Text(verbatim: look.name).font(.system(size: 13, weight: .medium)).foregroundStyle(on ? Style.ink : Style.dim)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PillPress())
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(.leading, -4)
+    }
+
+    /// The window itself, small: the list with a row lit, a title, a note's shape.
+    private struct Sheet: View {
+        let dark: Bool
+
+        var body: some View {
+            let paper = dark ? Color(white: 0.05) : Color(red: 0.98, green: 0.975, blue: 0.96)
+            let ink = dark ? Color(red: 0.93, green: 0.92, blue: 0.89) : Color(red: 0.09, green: 0.085, blue: 0.075)
+            Canvas { context, size in
+                context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(paper))
+                func bar(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat, _ opacity: Double) {
+                    context.fill(Path(roundedRect: CGRect(x: x, y: y, width: width, height: height), cornerRadius: min(3, height / 2)), with: .color(ink.opacity(opacity)))
+                }
+                bar(8, 20, 28, 11, 0.2)
+                for row in 0..<3 { bar(11, 24 + CGFloat(row) * 13, row == 1 ? 16 : 21, 3, row == 0 ? 0.9 : 0.4) }
+                bar(46, 20, 34, 5, 0.95)
+                for (index, height) in [4, 9, 6, -5, -10, -6, 3, 8, -7, -4, 6, 10].enumerated() {
+                    let height = CGFloat(height)
+                    bar(46 + CGFloat(index) * 4.6, height > 0 ? 42 - height : 42.5, 2, abs(height), 0.85)
+                }
+                bar(46, 58, 54, 3, 0.4)
+            }
+        }
     }
 }
 
@@ -555,8 +479,8 @@ struct SwitchTrack: View {
     var body: some View {
         ZStack(alignment: on ? .trailing : .leading) {
             Capsule().fill(Style.on.opacity(on ? 1 : 0))
-            Capsule().strokeBorder(.white.opacity(on ? 0 : 0.38), lineWidth: 2)
-            Circle().fill(on ? Style.paper : .white.opacity(0.75))
+            Capsule().strokeBorder(Style.ink.opacity(on ? 0 : 0.38), lineWidth: 2)
+            Circle().fill(on ? Style.paper : Style.ink.opacity(0.75))
                 .frame(width: on ? 18 : 14, height: on ? 18 : 14)
                 .padding(on ? 3 : 5)
         }
@@ -594,7 +518,7 @@ private struct Choice<Items: View>: View {
                     }
                 }
                 .menuStyle(.button)
-                .buttonStyle(.plain)
+                .buttonStyle(Steady())
                 .menuIndicator(.hidden)
                 .fixedSize()
             }
@@ -621,10 +545,10 @@ struct SmallLabel<Content: View>: View {
     var body: some View {
         HStack(spacing: 8) { content }
             .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(.white.opacity(0.9))
+            .foregroundStyle(Style.ink.opacity(0.9))
             .padding(.horizontal, 14)
             .frame(height: 30)
-            .background(Capsule().fill(.white.opacity(hovering ? 0.18 : 0.1)))
+            .background(Capsule().fill(Style.ink.opacity(hovering ? 0.18 : 0.1)))
             .contentShape(Capsule())
             .onHover { hovering = $0 }
             .animation(Style.fade, value: hovering)
@@ -659,7 +583,7 @@ private struct PersonCard: View {
                     .contentShape(Rectangle())
             }
             .menuStyle(.button)
-            .buttonStyle(.plain)
+            .buttonStyle(Steady())
             .menuIndicator(.hidden)
             .fixedSize()
             .opacity(hovering || editing ? 1 : 0)

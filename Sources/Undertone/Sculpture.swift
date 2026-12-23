@@ -15,6 +15,8 @@ final class Sculptor {
         var form: Float = 0, time: Float = 0, level: Float = 0, spin: Float = 0.4
         var tilt: Float = 0.95, threads: Float = 64, light: Float = 1, scale: Float = 1
         var columns: UInt32 = 0, rows: UInt32 = 0
+        /// 1 on light paper: ink, thick in the shade, instead of threads of light.
+        var turned: Float = 0
     }
 
     private struct Mesh { let columns: Int, rows: Int, count: Int, indices: MTLBuffer }
@@ -85,7 +87,7 @@ final class Sculptor {
     private static let shader = """
     #include <metal_stdlib>
     using namespace metal;
-    struct Scene { float form, time, level, spin, tilt, threads, light, scale; uint columns, rows; };
+    struct Scene { float form, time, level, spin, tilt, threads, light, scale; uint columns, rows; float turned; };
     struct Point { float4 at [[position]]; float3 normal; float place; float wave; };
 
     vertex Point sculpt(uint id [[vertex_id]], constant Scene &s [[buffer(0)]], constant float4 *bumps [[buffer(1)]]) {
@@ -122,11 +124,13 @@ final class Sculptor {
         float3 n = normalize(in.normal);
         float lit = max(dot(n, normalize(float3(-0.6, 0.62, 0.5))), 0.0), back = max(dot(n, normalize(float3(0.85, -0.5, 0.1))), 0.0);
         float tone = clamp(0.05 + 0.95 * pow(lit, 1.25) + 0.3 * pow(back, 3.0) + in.wave * 0.3, 0.03, 1.0);
+        // Printed in dark ink the threads swell in the shade, as on a banknote; what the voice lights, it thins.
+        if (s.turned > 0.5) tone = clamp(1.04 - tone, 0.06, 1.0);
         float x = in.place * s.threads, w = fwidth(x), wide = 0.05 + 0.36 * tone;
         float ink = 1 - smoothstep(wide - w * 0.7, wide + w * 0.7, abs(fract(x) - 0.5));
         // Where the threads are closer than the pixels, their mean.
         ink = mix(ink, 2 * wide, smoothstep(0.45, 1.0, w));
-        return float4(mix(float3(0.0196), float3(0.93, 0.92, 0.89), ink * (0.22 + 0.78 * tone) * s.light), 1);
+        return float4(mix(s.turned > 0.5 ? float3(0.98, 0.975, 0.96) : float3(0.0196), s.turned > 0.5 ? float3(0.09, 0.085, 0.075) : float3(0.93, 0.92, 0.89), ink * (0.22 + 0.78 * tone) * s.light), 1);
     }
     """
 }
@@ -224,7 +228,7 @@ private struct Sculpture: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> MTKView {
-        let view = MTKView(frame: .zero, device: Sculptor.shared?.device)
+        let view = Stage(frame: .zero, device: Sculptor.shared?.device)
         view.colorPixelFormat = .bgra8Unorm
         view.depthStencilPixelFormat = .depth32Float
         view.sampleCount = 4
@@ -247,6 +251,14 @@ private struct Sculpture: NSViewRepresentable {
         view.delegate = nil
     }
 
+    /// Drawn again when the page turns light or dark, even while it stands still.
+    private final class Stage: MTKView {
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            needsDisplay = true
+        }
+    }
+
     @MainActor final class Coordinator: NSObject, MTKViewDelegate {
         var figure: Figure?
         var still = false
@@ -259,7 +271,8 @@ private struct Sculpture: NSViewRepresentable {
             guard let figure, view.bounds.width > 0 else { return }
             // In a sheet just opened macOS leaves the layer's scale at 0, and nothing would be seen.
             if let scale = view.window?.backingScaleFactor, view.layer?.contentsScale != scale { view.layer?.contentsScale = scale }
-            let scene = figure.scene(at: Date(), still: still)
+            var scene = figure.scene(at: Date(), still: still)
+            scene.turned = view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0 : 1
             Sculptor.shared?.draw(scene, numbers: figure.numbers, in: view)
         }
     }

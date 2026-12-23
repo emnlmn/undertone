@@ -23,7 +23,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         item.button?.performClick(nil)
     }
 
-    /// As short as it can be: what is wrong, if anything; past notes and the note; the last dictation and the earlier ones;
+    /// As short as it can be: what is wrong, if anything; the note and the notes; the last dictation and the earlier ones;
     /// the microphone; Settings; Quit. Dictation itself is a key, anywhere, and needs no item.
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
@@ -40,11 +40,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let note = action(controller.isTakingNote ? String(localized: "Stop Note") : String(localized: "Start Note")) { [weak controller] in controller?.toggleNote() }
         show(.note, beside: note)
         menu.addItem(note)
-        if controller.hasNote {
-            let title = controller.isTakingNote ? String(localized: "Show Note") : String(localized: "Show Last Note")
-            menu.addItem(action(title) { [weak controller] in controller?.showNote() })
-        }
-        menu.addItem(submenu(String(localized: "Past Notes"), notesMenu()))
+        menu.addItem(action(String(localized: "Notes…")) { [weak controller] in controller?.showNotes() })
+        menu.addItem(action(String(localized: "Search Everywhere…")) { [weak controller] in controller?.window.seek() })
 
         menu.addItem(.separator())
         let dictations = Array(controller.history.entries.prefix(20))
@@ -85,20 +82,6 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         item.keyEquivalentModifierMask = Shortcuts.shared[shortcut].modifiers.appKit
     }
 
-    private func notesMenu() -> NSMenu {
-        let list = NSMenu()
-        for note in Notes.recent(10) {
-            list.addItem(action(Self.noteDate(note.date)) { NSWorkspace.shared.open(note.url) })
-        }
-        if list.items.isEmpty { list.addItem(disabled(String(localized: "No notes yet"))) }
-        list.addItem(.separator())
-        list.addItem(action(String(localized: "Open Notes Folder")) {
-            try? FileManager.default.createDirectory(at: Notes.folder, withIntermediateDirectories: true)
-            NSWorkspace.shared.open(Notes.folder)
-        })
-        return list
-    }
-
     /// The connected ones in the owner's order, checked the one in use; a click puts one first. Then the whole list, in Settings.
     private func microphoneMenu() -> NSMenu {
         let list = NSMenu()
@@ -121,21 +104,6 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         item.submenu = menu
         return item
-    }
-
-    private static let noteFormat: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale.current
-        f.dateFormat = "d MMMM, HH:mm"
-        return f
-    }()
-
-    /// "Today, 17:42", "Yesterday, 09:10", "12 December, 14:00".
-    private static func noteDate(_ date: Date) -> String {
-        let text = noteFormat.string(from: date)
-        let calendar = Calendar.current
-        guard calendar.isDateInToday(date) || calendar.isDateInYesterday(date) else { return text }
-        return (calendar.isDateInToday(date) ? String(localized: "Today") : String(localized: "Yesterday")) + text[text.firstIndex(of: ",")!...]
     }
 
     private static func excerpt(_ text: String) -> String {

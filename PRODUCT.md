@@ -30,6 +30,8 @@ Wispr Flow and Superwhisper are the reference products. Undertone's difference i
 
 - Hold fn to dictate; double-tap fn or click the pill for hands-free; Esc, ✕ or a lone tap cancels, with Undo for 5 s.
 - Notetaker on ⌥M: notes as Markdown files in `~/Library/Application Support/Undertone/Notes`.
+- One window for the notes and the settings, light or dark: every note, searchable, filtered, pinned, with its details; opened from the menu, or beside the call when a note starts.
+- A deleted note stays 30 days in `~/Library/Application Support/Undertone/Deleted Notes`, then moves to the Mac's Trash.
 - Every shortcut can be changed in Settings; dictation can be one key held (fn, a right-hand ⌘ ⌥ ⌃, an F key) or a combination.
 - Vocabulary file of names the model favours; history of every dictation; microphone priority (an ordered list; the first one connected is used, never the built-in one with the lid closed).
 - 25 European languages; punctuation and capitals from the model.

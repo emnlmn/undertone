@@ -40,11 +40,22 @@ final class Controller {
     private var tick: DispatchWorkItem?
     private var session: Session?
     private lazy var notetaker = Notetaker(engine: engine)
-    private let noteWindow = NoteWindow()
+    private(set) lazy var window = MainWindow(controller: self, actions: .init(
+        start: { [weak self] in self?.toggleNote(from: "the notes window") },
+        stop: { [weak self] in self?.stopNote() },
+        resume: { [weak self] note in self?.resumeNote(note) },
+        slides: { [weak self] on in
+            // The same choice as the offer's switch: it stays for the next calls.
+            self?.capturesSharedScreens = on
+            self?.notetaker.capturesScreen(on)
+        },
+        name: { [weak self] voice, name, note in self?.notetaker.name(voice, name, in: note) },
+        save: { [weak self] note in self?.notetaker.save(note) },
+        dictations: { [weak self] in self?.history.entries ?? [] }
+    ))
     /// What the welcome shows: the speech model's state, the two permissions, the last dictation.
     let setup = Setup()
     private lazy var welcome = Onboarding(setup: setup)
-    private lazy var settings = SettingsWindow(controller: self)
     /// The CallWatch, on macOS 14.2 and later.
     private var callWatch: AnyObject?
     /// The call the open note was taken from, by its app's bundle identifier: when its microphone goes off, the note ends.
@@ -99,7 +110,10 @@ final class Controller {
             if self.notetaker.isRunning { self.stopNote() } else { self.handle(.click) }
         }
         overlay.model.onCancel = { [weak self] in self?.handle(.escape) }
-        notetaker.onLevel = { [weak self] level in self?.overlay.push(level: level) }
+        notetaker.onLevel = { [weak self] level in
+            self?.overlay.push(level: level)
+            self?.window.hear(level)
+        }
         notetaker.onLive = { [weak self] in self?.overlay.setLive() }
         if #available(macOS 14.2, *) {
             let watch = CallWatch()
@@ -178,7 +192,7 @@ final class Controller {
         pasteShortcut = nil
     }
 
-    func showSettings(_ page: SettingsWindow.Page? = nil) { settings.show(page) }
+    func showSettings(_ page: SettingsPage? = nil) { window.settings(page) }
 
     /// The welcome again, from Settings; or, with `--onboarding`, at one of its steps for a screenshot.
     func showWelcome(at step: Onboarding.Step = .voice) {
@@ -242,13 +256,11 @@ final class Controller {
         }
     }
 
-    /// Whether there is a note to show: the open one, or the last one taken.
-    var hasNote: Bool { noteWindow.hasNote }
+    /// The notes' window, in front, on the note it had.
+    func showNote() { window.focus() }
 
-    /// The open note's window, in front.
-    func showNote() {
-        noteWindow.focus()
-    }
+    /// The notes' window from the menu: every note, and the one being taken if there is one.
+    func showNotes() { window.browse() }
 
     // MARK: The Notetaker
 
@@ -268,22 +280,7 @@ final class Controller {
             overlay.banner(String(localized: "Notetaker · \(microphone?.name ?? String(localized: "no microphone"))"), for: 2)
         }
         // In front even when it started by itself, without taking the focus from the call: the note is seen being taken.
-        showWindow(note)
-    }
-
-    private func showWindow(_ note: NoteModel, front: Bool = true) {
-        noteWindow.show(note, front: front, actions: .init(
-            stop: { [weak self] in self?.stopNote() },
-            resume: { [weak self] in self?.resumeNote(note) },
-            copy: { Inserter.copy(note.markdown) },
-            reveal: { if let file = note.file { NSWorkspace.shared.activateFileViewerSelecting([file]) } },
-            slides: { [weak self] on in
-                // The same choice as the offer's switch: it stays for the next calls.
-                self?.capturesSharedScreens = on
-                self?.notetaker.capturesScreen(on)
-            },
-            name: { [weak self] voice, name in self?.notetaker.name(voice, name, in: note) }
-        ))
+        window.show(note)
     }
 
     /// A call has begun in `app`. In an app whose calls start a note by themselves, and surely a call, the note starts, with a
@@ -381,7 +378,7 @@ final class Controller {
         log.info("Note started by itself in \(app.name, privacy: .public) discarded")
         Sounds.playStop()
         noteCall = nil
-        noteWindow.close()
+        window.close()
         overlay.hide()
         Task {
             await notetaker.discard()
@@ -437,7 +434,7 @@ final class Controller {
                 let words = note.transcript.lines.reduce(0) { $0 + $1.text.split(whereSeparator: \.isWhitespace).count }
                 overlay.banner(
                     (callEnded ? String(localized: "Call ended · ") : "") + String(localized: "Note saved · \(words) words"),
-                    action: ("Open", { [weak self] in self?.noteWindow.focus() }), for: 6
+                    action: ("Open", { [weak self] in self?.window.focus() }), for: 6
                 )
                 // Who the new voices are is asked once the line about the note has gone.
                 let heard = notetaker.heardVoices()
@@ -509,10 +506,12 @@ final class Controller {
             overlay.askNames([.init(id: 1, words: "Allora, la pagina iniziale di un fascicolo", name: "Emanuele", guess: "Emanuele"),
                               .init(id: 2, words: "Sì, giovedì va bene anche per me", name: "Sara", guess: "Sara")],
                              for: 60, save: { print("saved", $0) }, decline: {})
-        case "settings", "settings-microphones", "settings-dictation", "settings-voices":
-            settings.show(SettingsWindow.Page(rawValue: String(state.dropFirst("settings-".count))) ?? .general, front: false)
+        case "settings", "settings-general", "settings-microphones", "settings-dictation", "settings-voices":
+            window.settings(SettingsPage(rawValue: String(state.dropFirst("settings-".count))) ?? .general, front: false)
+            window.preview(CommandLine.arguments)
         case "settings-shortcuts", "settings-shortcuts-listening", "settings-shortcuts-held", "settings-shortcuts-refused", "settings-shortcuts-pressed":
-            settings.show(.shortcuts, front: false)
+            window.settings(.shortcuts, front: false)
+            window.preview(CommandLine.arguments)
             switch state.split(separator: "-").last {
             case "listening": Shortcuts.shared.pretend(.dictate)
             case "held": Shortcuts.shared.pretend(.note, held: ["⌃", "⌥"])
@@ -522,7 +521,7 @@ final class Controller {
             }
         case "settings-loading", "settings-preparing", "settings-failed":
             Voices.status.freeze(state == "settings-loading" ? .downloading(0.62) : state == "settings-preparing" ? .preparing : .failed)
-            settings.show(.voices, front: false)
+            window.settings(.voices, front: false)
         case "always":
             overlay.show(.listening(handsFree: true, note: true, since: Date().addingTimeInterval(-4)))
             overlay.banner(String(localized: "Auto-start in Zoom calls?"),
@@ -530,6 +529,10 @@ final class Controller {
         case "auto":
             overlay.show(.listening(handsFree: true, note: true, since: Date().addingTimeInterval(-2)))
             overlay.banner(String(localized: "Zoom notes started automatically"), action: (String(localized: "Stop"), {}), for: 12, recording: true)
+        case "notes":
+            // `--preview notes [light|dark] [narrow|least] [list] [scrolled] [deleted] [open <n>] [details] [sheet] [slide] [search <word>] [seek <words> [<n>]] [person <name>] [tag <tag>]`.
+            window.browse()
+            window.preview(CommandLine.arguments)
         case "notewindow":
             // The newest note folder with pictures, read again as a call still recording, to look at the window's layout.
             let note = NoteModel(started: Date().addingTimeInterval(-530))
@@ -558,7 +561,7 @@ final class Controller {
                         "Twenty-five, all European ones.", "Let's scroll down to the notes.",
                         "Here the transcript is kept as Markdown, beside the pictures.", "That's neat. And nothing leaves the Mac?",
                         "Nothing, it all runs on the Neural Engine.", "Ok. Let's move on to the next point."]
-            let turns = CommandLine.arguments.contains("fresh") ? 0 : CommandLine.arguments.contains("many") ? 40 : said.count
+            let turns = CommandLine.arguments.contains("fresh") || CommandLine.arguments.contains("wordless") ? 0 : CommandLine.arguments.contains("many") ? 40 : said.count
             for i in 0..<turns {
                 note.transcript.final(i % 2 == 0 ? .them : .me, segment: i, start: Double(i) * 55 + 10, text: said[i % said.count])
             }
@@ -574,7 +577,8 @@ final class Controller {
                 note.canResume = true
                 note.slides = nil
             }
-            showWindow(note)
+            window.show(note)
+            window.preview(CommandLine.arguments)
             var next = turns
             Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
                 MainActor.assumeIsolated {
@@ -939,15 +943,20 @@ final class Controller {
 /// The Notetaker's notes: one Markdown file each, in ~/Library/Application Support/Undertone/Notes.
 enum Notes {
     /// The notes saved, newest first: each file with the moment it was begun, read from its name.
-    static func recent(_ limit: Int) -> [(url: URL, date: Date)] {
+    static func all(in folder: URL) -> [(url: URL, date: Date)] {
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         let dated = files.filter { $0.pathExtension == "md" }.compactMap { url -> (url: URL, date: Date)? in
             fileName.date(from: url.deletingPathExtension().lastPathComponent).map { (url: url, date: $0) }
         }
-        return Array(dated.sorted { $0.date > $1.date }.prefix(limit))
+        return dated.sorted { $0.date > $1.date }
     }
 
-    static let folder = Paths.folder.appendingPathComponent("Notes", isDirectory: true)
+    /// `UNDERTONE_NOTES`: another folder, to try the window without touching the owner's notes.
+    static let folder = ProcessInfo.processInfo.environment["UNDERTONE_NOTES"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+        ?? Paths.folder.appendingPathComponent("Notes", isDirectory: true)
+    /// The notes deleted in the last `keptDays` days, each with its pictures, as they were.
+    static let deleted = folder.deletingLastPathComponent().appendingPathComponent(folder.lastPathComponent == "Notes" ? "Deleted Notes" : folder.lastPathComponent + "-deleted", isDirectory: true)
+    static let keptDays = 30
 
     private static let fileName: DateFormatter = {
         let f = DateFormatter()

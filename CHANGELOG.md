@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **A home for your notes.** One window for every note you have taken: open it from the menu with Notes…, search what was said, and start a new one from there. While you record, it stays small beside the call.
+- **The shape of a conversation.** Each note is drawn from who spoke and when. Click it to go to that moment.
+- **Details.** When a note began and ended, who was in it, and anything you added to its front matter.
+- **Rename and tidy up.** Click a note's title to change it, name voices in older notes too, and pin the ones you go back to.
+- **Find it faster.** Filter notes by conversations, slides, people or your own tags.
+- **Recently Deleted.** A deleted note stays for 30 days and can be put back. Then it moves to the Mac's Trash.
+- **As wide as you like.** Drag the edge of the list to make it wider or slimmer, or to put it away.
+- **Light and dark.** The window follows your Mac, or stays the way you choose in Settings, under General.
+- **Settings in the same window,** and a full menu bar with everything the window does.
+- **Search everywhere.** ⌘K looks through every note, slide, dictation and setting at once, and opens the note at the very moment.
+- **Slides beside the words.** The shared screen stands next to the transcript and changes as you read. Move along the note's shape to look through them, or see them all at once.
 - **Your own shortcuts.** Choose the key you hold to dictate, and the ones for notes, pasting again and naming a voice, in Settings, under Shortcuts. Click one and press the new keys.
 - **Who is in the room, too.** With Tell Voices Apart on in notes, the people at your microphone are told apart like those in the call. Alone, you are still *You*.
 - Naming a voice in a note now reminds you that a voiceprint is biometric data, and to ask the person first.

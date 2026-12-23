@@ -265,7 +265,7 @@ private struct OnboardingView: View {
         .frame(width: Self.size.width, height: Self.size.height)
         .overlay(alignment: .top) { Steps(step: flow.step).padding(.top, 22) }
         .background(Style.paper)
-        .foregroundStyle(.white)
+        .foregroundStyle(Style.ink)
         .tint(Style.light)
         .onChange(of: voice.settled) { _, settled in
             guard settled else { return }
@@ -500,7 +500,7 @@ struct VoiceNameField: View {
             .tint(Color(red: 0.45, green: 0.43, blue: 0.38))
             .padding(.horizontal, 16)
             .frame(width: 280, height: 46)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.09)))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Style.ink.opacity(0.09)))
     }
 }
 
@@ -511,7 +511,7 @@ private struct Words: View {
     var body: some View {
         Group {
             if let words {
-                Text("“\(words)”").foregroundStyle(.white.opacity(0.9))
+                Text("“\(words)”").foregroundStyle(Style.ink.opacity(0.9))
             } else {
                 Text("What you said appears as soon as the speech model is here.").foregroundStyle(Style.dim)
             }
@@ -606,7 +606,7 @@ private struct PermissionRow: View {
                 if granted {
                     Image(systemName: "checkmark")
                         .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.black)
+                        .foregroundStyle(Style.inverse)
                         .frame(width: 24, height: 24)
                         .background(Circle().fill(Style.on))
                         .transition(reduceMotion ? .opacity : .scale(scale: 0.4).combined(with: .opacity))
@@ -619,7 +619,7 @@ private struct PermissionRow: View {
         }
         .padding(.horizontal, 16)
         .frame(width: 540, height: 70)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.07)))
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Style.ink.opacity(0.07)))
         .accessibilityElement(children: .contain)
     }
 }
@@ -656,7 +656,7 @@ private struct TryPart: View {
             }
             .multilineTextAlignment(.leading)
             .frame(height: 112)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.07)))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Style.ink.opacity(0.07)))
             .padding(.top, 22)
         }
         .onAppear { focused = true }
@@ -769,7 +769,7 @@ private struct ShortcutRow: View {
                         .font(.system(size: 12, weight: .semibold))
                         .frame(minWidth: 26, minHeight: 26)
                         .padding(.horizontal, key.count > 1 ? 4 : 0)
-                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(0.1)))
+                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Style.ink.opacity(0.1)))
                 }
             }
             .fixedSize()
@@ -797,9 +797,9 @@ private struct ModelLine: View {
                 .contentTransition(.numericText())
             if case .failed = model {
                 Button("Retry", action: retry)
-                    .buttonStyle(.plain)
+                    .buttonStyle(Steady())
                     .fontWeight(.semibold)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Style.ink)
             }
         }
         .font(.system(size: 12))
@@ -846,8 +846,8 @@ struct MarkView: View {
             let breath = preparing && !reduceMotion
                 ? 0.72 + 0.28 * (0.5 + 0.5 * cos(context.date.timeIntervalSinceReferenceDate * 2.4)) : 1
             ZStack(alignment: .leading) {
-                MarkShape().fill(.white.opacity(0.16), style: FillStyle(eoFill: true))
-                MarkShape().fill(.white, style: FillStyle(eoFill: true))
+                MarkShape().fill(Style.ink.opacity(0.16), style: FillStyle(eoFill: true))
+                MarkShape().fill(Style.ink, style: FillStyle(eoFill: true))
                     .mask(alignment: .leading) {
                         Rectangle().frame(width: width * min(max(fill, 0), 1))
                     }
@@ -877,7 +877,7 @@ struct PrimaryButton: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.black)
+                .foregroundStyle(Style.inverse)
                 .padding(.horizontal, 16)
                 .frame(height: 30)
                 .background(Capsule().fill(Style.light))

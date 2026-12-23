@@ -16,7 +16,7 @@ struct AddVoiceCard: View {
                     .overlay {
                         Image(systemName: "plus")
                             .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.black)
+                            .foregroundStyle(Style.inverse)
                             .frame(width: 36, height: 36)
                             .background(Circle().fill(Style.light))
                     }
@@ -83,9 +83,8 @@ struct AddVoice: View {
         .padding(.bottom, 24)
         .frame(width: 560, height: 500)
         .background(Style.paper)
-        .foregroundStyle(.white)
+        .foregroundStyle(Style.ink)
         .tint(Style.light)
-        .preferredColorScheme(.dark)
         .animation(reduceMotion ? Style.fade : Style.shape, value: voice.print != nil)
         .onAppear {
             voice.prepare()
