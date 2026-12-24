@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreAudio
 import Foundation
 import IOKit
@@ -53,6 +54,26 @@ enum Microphones {
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &id) == noErr, id != 0
         else { return nil }
         return id
+    }
+
+    /// The format the first input stream of `device` hands its sound over in.
+    static func format(_ device: AudioDeviceID) -> AVAudioFormat? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyStreams, mScope: kAudioObjectPropertyScopeInput, mElement: kAudioObjectPropertyElementMain
+        )
+        var stream = AudioStreamID(0)
+        var size = UInt32(MemoryLayout<AudioStreamID>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &stream) == noErr, stream != 0 else { return nil }
+        address.mSelector = kAudioStreamPropertyVirtualFormat
+        address.mScope = kAudioObjectPropertyScopeGlobal
+        var format = AudioStreamBasicDescription()
+        size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+        guard AudioObjectGetPropertyData(stream, &address, 0, nil, &size, &format) == noErr,
+              format.mSampleRate > 0, format.mChannelsPerFrame > 0 else { return nil }
+        // More than two channels need a layout, or there is no format.
+        guard format.mChannelsPerFrame > 2 else { return AVAudioFormat(streamDescription: &format) }
+        let layout = AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_DiscreteInOrder | format.mChannelsPerFrame)
+        return AVAudioFormat(streamDescription: &format, channelLayout: layout)
     }
 
     /// Whether the Mac's lid is closed (clamshell), from the power management root domain.
