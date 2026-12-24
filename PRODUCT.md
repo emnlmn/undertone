@@ -35,7 +35,7 @@ Wispr Flow and Superwhisper are the reference products. Undertone's difference i
 - Every shortcut can be changed in Settings; dictation can be one key held (fn, a right-hand ⌘ ⌥ ⌃, an F key) or a combination.
 - Vocabulary file of names the model favours; history of every dictation; microphone priority (an ordered list; the first one connected is used, never the built-in one with the lid closed).
 - 25 European languages; punctuation and capitals from the model.
-- Undecided: text cleanup with a local LLM; a settings window; distribution (notarization, updates).
+- Undecided: text cleanup with a local LLM; a settings window.
 
 ## Brand Commitments
 

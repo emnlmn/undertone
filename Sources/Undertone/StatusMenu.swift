@@ -67,10 +67,14 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(action(String(localized: "Settings…"), key: ",") { [weak controller] in controller?.showSettings() })
 
         menu.addItem(.separator())
-        if let update = Updates.shared.available {
-            menu.addItem(action(String(localized: "Download Undertone \(update.version)…")) { Updates.shared.open() })
+        if let version = Updates.shared.ready {
+            let title = String(localized: "Restart to Update to \(version)")
+            menu.addItem(Updates.shared.canRestart ? action(title) { Updates.shared.restartNow() } : disabled(title))
+        } else if let version = Updates.shared.found {
+            menu.addItem(action(String(localized: "Update to Undertone \(version)…")) { Updates.shared.checkNow() })
+        } else {
+            menu.addItem(action(String(localized: "Check for Updates…")) { Updates.shared.checkNow() })
         }
-        menu.addItem(action(String(localized: "Check for Updates…")) { Updates.shared.checkNow() })
         menu.addItem(disabled(String(localized: "Version \(Updates.currentVersion)")))
 
         menu.addItem(.separator())

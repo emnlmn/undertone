@@ -1,85 +1,131 @@
 import AppKit
 import OSLog
-import UndertoneCore
+import Sparkle
 
-/// Tells the user a newer release exists. Information only: the menu offers the download page; nothing installs itself.
+/// Keeps Undertone up to date, with Sparkle: once a day it reads the feed of the latest GitHub release, downloads a newer version,
+/// verifies its signature and puts it in place. The new version starts when nobody is using the Mac or this app, or when the user
+/// quits, or asks for it in the menu; never over a dictation, a note or a call. Info.plist has the feed, the key and the defaults.
 @MainActor
-final class Updates {
+final class Updates: NSObject {
     static let shared = Updates()
 
-    private let log = Logger(subsystem: "Undertone", category: "updates")
-    private let lastCheckKey = "updates.lastCheck"
-    private let interval: TimeInterval = 24 * 3600
-    private var timer: Timer?
+    /// How long the keyboard and the mouse have been still before the new version starts on its own.
+    private static let stillness: TimeInterval = 5 * 60
 
-    /// The newer release, once a check found one.
-    private(set) var available: (version: String, url: URL)?
+    private let log = Logger(subsystem: "Undertone", category: "updates")
+    private lazy var sparkle = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: self, userDriverDelegate: self)
+    private var timer: Timer?
+    /// A dictation, a note or a call that a restart would cut.
+    private var isBusy: () -> Bool = { false }
+    /// What Sparkle waits for to restart, asked for while busy.
+    private var postponed: (() -> Void)?
+    private var restart: (() -> Void)?
+
+    /// The version downloaded and verified, that a restart puts in place.
+    private(set) var ready: String?
+    /// The version found and not downloaded, when updates are not automatic.
+    private(set) var found: String?
 
     static var currentVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
     }
 
-    /// A few seconds after launch, then hourly wake-ups that check when 24 h have passed.
-    func start() {
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(5))
-            await self?.checkIfDue()
-        }
-        timer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
-            Task { @MainActor in await self?.checkIfDue() }
-        }
-    }
+    var canRestart: Bool { !isBusy() }
 
-    private func checkIfDue() async {
-        let last = UserDefaults.standard.object(forKey: lastCheckKey) as? Date ?? .distantPast
-        guard Date().timeIntervalSince(last) >= interval else { return }
-        _ = await check()
-    }
-
-    /// Asks GitHub; true when it could tell, false on a network error or rate limit.
-    @discardableResult
-    func check() async -> Bool {
-        var request = URLRequest(url: URL(string: "https://api.github.com/repos/emnlmn/undertone/releases/latest")!)
-        request.timeoutInterval = 10
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.setValue("Undertone", forHTTPHeaderField: "User-Agent")
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard (response as? HTTPURLResponse)?.statusCode == 200, let release = ReleaseInfo.decode(data) else {
-                log.info("update check: unusable answer (\((response as? HTTPURLResponse)?.statusCode ?? 0))")
-                return false
-            }
-            UserDefaults.standard.set(Date(), forKey: lastCheckKey)
-            available = UpdateCheck.newerRelease(release, than: Self.currentVersion)
-            return true
-        } catch {
-            log.info("update check failed: \(error.localizedDescription)")
-            return false
+    /// New versions are downloaded and installed without asking. Off, the menu says there is one.
+    var isAutomatic: Bool {
+        get { sparkle.updater.automaticallyChecksForUpdates && sparkle.updater.automaticallyDownloadsUpdates }
+        set {
+            // A build made on this Mac does not check on its own (scripts/bundle.sh): turning this on makes it.
+            if newValue { sparkle.updater.automaticallyChecksForUpdates = true }
+            sparkle.updater.automaticallyDownloadsUpdates = newValue
         }
     }
 
-    func open() {
-        NSWorkspace.shared.open(available?.url ?? UpdateCheck.fallbackURL)
+    func start(isBusy: @escaping () -> Bool) {
+        self.isBusy = isBusy
+        sparkle.startUpdater()
     }
 
-    /// The menu's "Check for Updates…": says so either way.
+    /// The menu's "Check for Updates…". Sparkle says what it found; an update already downloaded only needs the restart.
     func checkNow() {
-        Task {
-            let ok = await check()
-            let alert = NSAlert()
-            if !ok {
-                alert.messageText = String(localized: "Couldn't check for updates")
-                alert.informativeText = String(localized: "Try again later.")
-            } else if let available {
-                alert.messageText = String(localized: "Update available: \(available.version)")
-                alert.informativeText = String(localized: "You have \(Self.currentVersion).")
-                alert.addButton(withTitle: String(localized: "Download…"))
-                alert.addButton(withTitle: String(localized: "Later"))
-            } else {
-                alert.messageText = String(localized: "You're up to date (\(Self.currentVersion))")
-            }
-            NSApp.activate(ignoringOtherApps: true)
-            if alert.runModal() == .alertFirstButtonReturn, available != nil { open() }
+        guard let ready else { return sparkle.checkForUpdates(nil) }
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Update available: \(ready)")
+        alert.informativeText = String(localized: "You have \(Self.currentVersion).")
+        if canRestart { alert.addButton(withTitle: String(localized: "Restart Now")) }
+        alert.addButton(withTitle: String(localized: "Later"))
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn { restartNow() }
+    }
+
+    /// Into the new version, unless something would be cut.
+    func restartNow() {
+        guard canRestart else { return }
+        restart?()
+    }
+
+    /// Looks every half minute for the moment to restart, once there is a reason to.
+    private func waitForTheMoment() {
+        guard timer == nil else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.look() }
         }
+    }
+
+    private func look() {
+        guard canRestart else { return }
+        if let postponed {
+            self.postponed = nil
+            postponed()
+        } else if ready != nil, Self.isLeftAlone {
+            log.info("nobody is here: restarting into the new version")
+            restart?()
+        }
+    }
+
+    /// No window of ours is open, and the keyboard and the mouse have been still for a while.
+    private static var isLeftAlone: Bool {
+        guard !NSApp.windows.contains(where: { $0.styleMask.contains(.titled) && ($0.isVisible || $0.isMiniaturized) }),
+              let anyInput = CGEventType(rawValue: ~0) else { return false }
+        return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput) >= stillness
+    }
+}
+
+extension Updates: SPUUpdaterDelegate {
+    /// Downloaded and verified. Sparkle installs it at the next quit; true, because the restart before then is ours to choose.
+    func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem, immediateInstallationBlock: @escaping () -> Void) -> Bool {
+        log.info("version \(item.displayVersionString, privacy: .public) is ready")
+        ready = item.displayVersionString
+        restart = immediateInstallationBlock
+        waitForTheMoment()
+        return true
+    }
+
+    /// "Install and Relaunch" in Sparkle's window while a note is being taken: it waits for the end of the note.
+    func updater(_ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem, untilInvokingBlock installHandler: @escaping () -> Void) -> Bool {
+        guard isBusy() else { return false }
+        postponed = installHandler
+        waitForTheMoment()
+        return true
+    }
+
+    func updater(_ updater: SPUUpdater, didAbortWithError error: any Error) {
+        log.info("update: \(error.localizedDescription, privacy: .public)")
+    }
+}
+
+extension Updates: @MainActor SPUStandardUserDriverDelegate {
+    /// A scheduled check never opens a window over what the user is doing: the menu has the news.
+    var supportsGentleScheduledUpdateReminders: Bool { true }
+
+    func standardUserDriverShouldHandleShowingScheduledUpdate(_ update: SUAppcastItem, andInImmediateFocus immediateFocus: Bool) -> Bool { false }
+
+    func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState) {
+        found = update.displayVersionString
+    }
+
+    func standardUserDriverWillFinishUpdateSession() {
+        found = nil
     }
 }

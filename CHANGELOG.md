@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Updates itself.** New versions install when you aren’t using your Mac, never during a dictation, a note or a call. Turn it off in Settings, under General.
+- **Checked by Apple.** Undertone is now notarized: it opens like any other app.
+- After this update macOS asks for the permissions once more. It is the last time.
+
 ## 0.6.1 · December 23, 2026
 
 - Fixed: opening the welcome a second time, the sphere stood still while you spoke.

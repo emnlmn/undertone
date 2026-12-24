@@ -92,7 +92,7 @@ Don't want it? Turn it off in **Settings › Dictation and Notes › Offer Notes
 
 ## Your data
 
-Everything stays on your Mac as plain files you can read, move or delete. The only download is the speech model, once
+Everything stays on your Mac as plain files you can read, move or delete. The only downloads are new versions of the app, the speech model, once
 (about 470 MB), and the voices model (about 190 MB) if you turn on **Settings › Voices**, for dictation or for notes.
 
 | Data | Location |
@@ -117,9 +117,8 @@ Everything stays on your Mac as plain files you can read, move or delete. The on
 Download **Undertone.dmg** from the [latest release](https://github.com/emnlmn/undertone/releases/latest), open it and drag
 Undertone into Applications. It needs a Mac with Apple silicon (M1 or later) and macOS 14 or later.
 
-> [!NOTE]
-> Undertone is not notarized by Apple yet. The first time you open it, macOS stops it: go to **System Settings › Privacy &
-> Security** and choose **Open Anyway**.
+New versions install themselves when you aren't using your Mac. Prefer to choose? Turn off **Settings › General › Update
+Automatically**.
 
 <p align="center">
   <img src=".github/assets/welcome.gif" width="540" alt="Undertone's welcome: Hold fn and speak, the two permissions, a first dictation, Smart Cleanup turning a correction and a list into clean text, two more shortcuts, while the speech model downloads">
@@ -159,7 +158,7 @@ picker. The menu tells you when it is not.
 - **Smart Cleanup:** Apple's [Foundation Models](https://developer.apple.com/documentation/foundationmodels), with guided
   generation and greedy sampling. The model returns a few fields; tested code in `UndertoneCore` applies them. `--polish-eval`
   runs its test set, in Italian and English.
-- **App:** Swift, AppKit and SwiftUI. No dependencies beyond FluidAudio.
+- **App:** Swift, AppKit and SwiftUI. No dependencies beyond FluidAudio and [Sparkle](https://sparkle-project.org), for the updates.
 
 ## Build from source
 
@@ -178,7 +177,7 @@ make run       # build/Undertone.app, signed, and open it
 make log       # the app's log, live
 ```
 
-`scripts/bundle.sh` signs with the first *Apple Development* or *Developer ID Application* identity in your keychain
+`scripts/bundle.sh` signs with the *Developer ID Application* or *Apple Development* identity in your keychain
 (`SIGN_IDENTITY` to choose one). A stable identity keeps the permissions across rebuilds; with ad-hoc signing macOS asks again
 after every build.
 
@@ -224,15 +223,14 @@ is posted as the key code of V on an ANSI layout: right on QWERTY, QWERTZ and AZ
 - [ ] A space before the text when the cursor follows a word
 - [x] Text cleanup on device: fillers, corrections, lists
 - [ ] Smart Cleanup without Apple Intelligence, for macOS 14 and 15
-- [ ] Notarized builds and automatic updates
+- [x] Notarized builds and automatic updates
 - [x] A settings window
 - [ ] A shortcut and a model of your choice
 
 ## Contributing
 
 Issues and pull requests are welcome. CI runs `swift test` and builds the app bundle on every pull request; please keep
-`UndertoneCore` free of AppKit and audio so it stays testable. A tag `v*` builds `Undertone.dmg` and publishes it as a release
-([release.yml](.github/workflows/release.yml)).
+`UndertoneCore` free of AppKit and audio so it stays testable. Releases are in [RELEASING.md](RELEASING.md).
 
 ## Credits
 
@@ -241,6 +239,7 @@ Issues and pull requests are welcome. CI runs `swift test` and builds the app bu
 - [CAM++](https://www.modelscope.cn/models/iic/speech_campplus_sv_zh-cn_16k-common) by Alibaba (3D-Speaker, FunASR), Apache-2.0, for the names of the voices
 - Core ML conversion by [FluidInference](https://huggingface.co/FluidInference), CC-BY-4.0
 - [FluidAudio](https://github.com/FluidInference/FluidAudio), Apache-2.0
+- [Sparkle](https://github.com/sparkle-project/Sparkle), MIT
 
 ## License
 

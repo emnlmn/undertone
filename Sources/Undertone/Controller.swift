@@ -92,6 +92,13 @@ final class Controller {
 
     var isTakingNote: Bool { notetaker.isRunning }
 
+    /// A dictation being said or written, a note, or a call, that a restart for an update would cut.
+    private var isBusy: Bool {
+        if session != nil || gesture.isOpen || writing > 0 || notetaker.isRunning { return true }
+        if #available(macOS 14.2, *), let watch = callWatch as? CallWatch { return !watch.current.isEmpty }
+        return false
+    }
+
     func start() {
         Paths.prepare()
         history = History.load(from: Paths.history)
@@ -103,7 +110,7 @@ final class Controller {
         VoiceNames.shared.onProblem = { [weak self] why in
             self?.overlay.banner(String(localized: "The voices could not be saved"), detail: why, for: 8)
         }
-        Updates.shared.start()
+        if !Self.isPreview { Updates.shared.start { [weak self] in self?.isBusy ?? false } }
 
         overlay.model.onMicrophone = { [weak self] in self?.handle(.click) }
         overlay.model.onNote = { [weak self] in self?.toggleNote(from: "the pill") }

@@ -26,6 +26,20 @@
 	<true/>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.productivity</string>
+	<!-- Updates, with Sparkle. The feed is a file of the latest GitHub release. The key verifies the feed and the download: its
+	     private half signs them in release.yml. A key here is replaced only as RELEASING.md says. -->
+	<key>SUFeedURL</key>
+	<string>https://github.com/emnlmn/undertone/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>5BHG9MWQ8B+KQ73zyLSyk6LUhi+B2czI846H3wNzqR0=</string>
+	<key>SUEnableAutomaticChecks</key>
+	<$(AUTO_UPDATE)/>
+	<key>SUAutomaticallyUpdate</key>
+	<true/>
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
+	<key>SURequireSignedFeed</key>
+	<true/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Undertone listens only while you hold fn, and writes down what you say on this Mac.</string>
 	<key>NSAudioCaptureUsageDescription</key>

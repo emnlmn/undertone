@@ -181,6 +181,7 @@ private struct GeneralPage: View {
                     if on { try? service.register() } else { try? service.unregister() }
                     changed()
                 }
+                Switch(title: "Update Automatically", line: "Installs new versions when you aren’t using your Mac.", on: Updates.shared.isAutomatic) { Updates.shared.isAutomatic = $0; changed() }
                 Choice(title: "Welcome", line: "Review permissions and basic shortcuts.", button: "Show") { controller.showWelcome() }
             }
         }
