@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.2 · December 24, 2026
+
+- Fixed: when a microphone failed to start, fn could stop listening until you reopened Undertone, and the app kept your Mac busy.
+- If a microphone gives no sound, Undertone now tells you instead of waiting.
+
 ## 0.6.1 · December 23, 2026
 
 - Fixed: opening the welcome a second time, the sphere stood still while you spoke.
