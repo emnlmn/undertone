@@ -69,6 +69,16 @@ final class MainWindow: NSObject, NSWindowDelegate {
         front()
     }
 
+    /// From Spotlight: the window in front on that note, or on the list when the note is not there any more.
+    func open(note id: String) {
+        guard let (url, date) = Notes.all(in: Notes.folder).first(where: { $0.url.deletingPathExtension().lastPathComponent == id }),
+              let entry = NoteLibrary.entry(at: url, date: date) else { browse(); return }
+        if !isOpen { desk.show(desk.live) }
+        present(narrow: false)
+        desk.arrive(at: entry)
+        front()
+    }
+
     /// Open, for what the menu bar asks of it.
     func settle() { present(narrow: false) }
 

@@ -110,7 +110,16 @@ final class Controller {
         VoiceNames.shared.onProblem = { [weak self] why in
             self?.overlay.banner(String(localized: "The voices could not be saved"), detail: why, for: 8)
         }
-        if !Self.isPreview { Updates.shared.start { [weak self] in self?.isBusy ?? false } }
+        if !Self.isPreview {
+            Updates.shared.start { [weak self] in self?.isBusy ?? false }
+            NoteDoor.find = { ids in await Task.detached { NoteIndex.entities(ids) }.value }
+            NoteDoor.recent = { await Task.detached { NoteIndex.recent() }.value }
+            NoteDoor.open = { [weak self] id in self?.window.open(note: id) }
+            NoteIndex.shared.start { [weak self] in
+                guard let self, notetaker.isRunning else { return nil }
+                return notetaker.model?.file
+            }
+        }
 
         overlay.model.onMicrophone = { [weak self] in self?.handle(.click) }
         overlay.model.onNote = { [weak self] in self?.toggleNote(from: "the pill") }

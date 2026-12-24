@@ -44,6 +44,24 @@ plutil -lint "$APP/Contents/Info.plist" >/dev/null
 xcrun xcstringstool compile --output-directory "$APP/Contents/Resources" Sources/Undertone/Resources/Localizable.xcstrings
 [[ -d "$APP/Contents/Resources/en.lproj" ]] || { echo "The strings were not compiled" >&2; exit 1; }
 
+# What macOS reads to know the app's intents (NoteIntents.swift), so that a note found in Spotlight opens. Xcode writes it when it builds an
+# app and swift build does not on every version: the file is compiled once more on its own, for the values Apple's tool needs.
+INTENTS="$(mktemp -d)"
+INTENTS_SOURCE="$PWD/Sources/Undertone/NoteIntents.swift"
+SDK="$(xcrun --sdk macosx --show-sdk-path)"
+PROCESSOR="$(xcrun --find appintentsmetadataprocessor)"
+echo '["AppIntent","OpenIntent","AppEntity","IndexedEntity","EntityQuery","AppEnum","AppShortcutsProvider","DynamicOptionsProvider"]' > "$INTENTS/protocols.json"
+xcrun swiftc -c -wmo -parse-as-library -swift-version 6 -module-name Undertone -sdk "$SDK" -target arm64-apple-macos14.0 "$INTENTS_SOURCE" \
+  -o "$INTENTS/intents.o" -emit-const-values-path "$INTENTS/values.swiftconstvalues" \
+  -Xfrontend -const-gather-protocols-file -Xfrontend "$INTENTS/protocols.json"
+echo "$INTENTS_SOURCE" > "$INTENTS/sources"
+echo "$INTENTS/values.swiftconstvalues" > "$INTENTS/values"
+"$PROCESSOR" --output "$APP/Contents/Resources" --toolchain-dir "${PROCESSOR%/usr/bin/*}" --module-name Undertone --sdk-root "$SDK" \
+  --xcode-version "$(xcodebuild -version | awk '/Build version/ { print $3 }')" --platform-family macOS --deployment-target 14.0 \
+  --target-triple arm64-apple-macos14.0 --source-file-list "$INTENTS/sources" --swift-const-vals-list "$INTENTS/values" --force
+rm -rf "$INTENTS"
+grep -q OpenNote "$APP/Contents/Resources/Metadata.appintents/extract.actionsdata" || { echo "The intents have no metadata" >&2; exit 1; }
+
 if [[ -z "${SIGN_IDENTITY:-}" ]]; then
   # Sorted backwards, Developer ID comes first: with the releases' identity, macOS keeps one set of permissions for both.
   SIGN_IDENTITY="$(security find-identity -v -p codesigning | grep -Eo '"(Developer ID Application|Apple Development): [^"]+"' | sort -r | head -1 | tr -d '"' || true)"

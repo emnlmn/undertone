@@ -267,6 +267,9 @@ private struct DictationPage: View {
                 if controller.capturesSharedScreens, !SharedScreen.permitted {
                     Choice(title: "Needs Screen Recording", button: "Open Settings") { SharedScreen.requestPermission() }
                 }
+                Switch(title: "Show Notes in Spotlight", line: "Finds your notes, and what was said in them, from the Mac’s search. The index stays on this Mac.", on: NoteIndex.shared.isOn) {
+                    NoteIndex.shared.isOn = $0; changed()
+                }
                 if Smart.isAvailable {
                     Switch(title: "Smart Cleanup", line: "Uses Apple Intelligence on this Mac to remove slips and format lists in the transcript.", on: Smart.inNotes) { Smart.inNotes = $0; Smart.warmUp(); changed() }
                 }

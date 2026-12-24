@@ -67,6 +67,9 @@ nobody else in the call sees a note-taker.
 
 Each note is saved as a Markdown file, ready for Obsidian, Notion or your own AI tools.
 
+**In Spotlight.** Press **⌘Space** and search what was said: the note opens in Undertone. The index is kept by macOS, on your Mac. Turn it off in
+**Settings › Dictation and Notes › Show Notes in Spotlight**.
+
 **Slides in your notes.** Turn on **Settings › Dictation and Notes › Capture Shared Screens** and what others share in the call (slides,
 documents, code) is saved in the note, at the moment it was shown. Only shared screens, never the participants' faces, and
 the text on them is searchable. Off by default.
@@ -99,6 +102,7 @@ Everything stays on your Mac as plain files you can read, move or delete. The on
 |---|---|
 | Dictations | `~/Library/Application Support/Undertone/history.json` |
 | Meeting notes | `~/Library/Application Support/Undertone/Notes/*.md`, shared screens in a folder beside each note |
+| Spotlight index of the notes | Kept by macOS on this Mac; `~/Library/Application Support/Undertone/spotlight.json` only lists what is in it |
 | Vocabulary | `~/Library/Application Support/Undertone/vocabulary.txt` |
 | Named voices | `~/Library/Application Support/Undertone/voices.json`: voiceprints, never sound, only of the voices you name |
 | Models | `~/Library/Application Support/FluidAudio/Models` |

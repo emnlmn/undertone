@@ -1,4 +1,5 @@
 import AppKit
+import CoreSpotlight
 import FluidAudio
 
 @MainActor
@@ -48,6 +49,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if CommandLine.arguments[flag + 1] == "tour" { controller.tourWelcome() } else { controller.showWelcome(at: step) }
         }
         self.controller = controller
+    }
+
+    /// A note chosen in Spotlight on macOS 14; later ones ask `OpenNote`.
+    func application(_ application: NSApplication, continue activity: NSUserActivity, restorationHandler: @escaping ([any NSUserActivityRestoring]) -> Void) -> Bool {
+        guard activity.activityType == CSSearchableItemActionType, let id = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String else { return false }
+        NoteDoor.enter(id)
+        return true
     }
 
     /// A click on the Dock icon, there while a note is open: the note comes back in front.

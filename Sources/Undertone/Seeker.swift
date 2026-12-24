@@ -217,7 +217,7 @@ final class Seeker {
             .microphones: [String(localized: "Priority")],
             .shortcuts: [String(localized: "Keys")],
             .dictation: [String(localized: "Text Preview"), String(localized: "Smart Cleanup"), String(localized: "Offer Notes for Calls"),
-                         String(localized: "Capture Shared Screens"), String(localized: "Start Notes Automatically")],
+                         String(localized: "Capture Shared Screens"), String(localized: "Show Notes in Spotlight"), String(localized: "Start Notes Automatically")],
             .voices: [String(localized: "Tell Voices Apart"), String(localized: "Known Voices")],
         ]
         return SettingsPage.allCases.flatMap { page in

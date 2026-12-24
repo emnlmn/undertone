@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Your notes in Spotlight.** Press ⌘Space and search what was said: the note opens in Undertone. The index stays on your Mac. Turn it off in Settings, under Dictation and Notes.
 - **Updates itself.** New versions install when you aren’t using your Mac, never during a dictation, a note or a call. Turn it off in Settings, under General.
 - **Checked by Apple.** Undertone is now notarized: it opens like any other app.
 - After this update macOS asks for the permissions once more. It is the last time.

@@ -81,33 +81,54 @@ final class NoteLibrary {
     }
 
     private func startWatching() {
+        watch = Self.watch(folder) { [weak self] in self?.refresh() }
+    }
+
+    /// Says when a file comes into a folder, leaves it or is written anew.
+    static func watch(_ folder: URL, _ changed: @escaping @MainActor () -> Void) -> DispatchSourceFileSystemObject? {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let descriptor = open(folder.path, O_EVTONLY)
-        guard descriptor >= 0 else { return }
+        guard descriptor >= 0 else { return nil }
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: [.write, .delete, .rename], queue: .main)
-        source.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.refresh() } }
+        source.setEventHandler { MainActor.assumeIsolated { changed() } }
         source.setCancelHandler { close(descriptor) }
         source.resume()
-        watch = source
+        return source
     }
 
     nonisolated private static func read(_ folder: URL, _ known: [URL: Entry]) -> [Entry] {
         Notes.all(in: folder).compactMap { url, date in
-            // A fresh URL each time: a URL remembers what it was asked once.
-            let values = try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.contentModificationDateKey, .addedToDirectoryDateKey])
-            let changed = values?.contentModificationDate ?? .distantPast
-            let added = values?.addedToDirectoryDate ?? changed
+            let (changed, added) = dates(url)
             if let entry = known[url], entry.changed == changed, entry.added == added { return entry }
-            guard let markdown = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-            let note = SavedNote(markdown: markdown)
-            let said = note.transcript.lines.map(\.plain).joined(separator: " ")
-            let speakers = note.transcript.speakers
-            let heading = NoteModel.isDefault(note.title, for: note.started ?? date)
-                ? said.prefix(120).split(whereSeparator: \.isWhitespace).joined(separator: " ") : note.title
-            return Entry(url: url, date: note.started ?? date, changed: changed, added: added, note: note, heading: heading, words: note.transcript.words,
-                         shape: note.transcript.slices(18, duration: max(1, note.duration)),
-                         people: speakers.compactMap { if case .named(let name) = $0 { name } else { nil } })
+            return entry(at: url, date: date)
         }
+    }
+
+    nonisolated private static func dates(_ url: URL) -> (changed: Date, added: Date) {
+        // A fresh URL each time: a URL remembers what it was asked once.
+        let values = try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.contentModificationDateKey, .addedToDirectoryDateKey])
+        let changed = values?.contentModificationDate ?? .distantPast
+        return (changed, values?.addedToDirectoryDate ?? changed)
+    }
+
+    /// When a note's file last changed; nil when it is not there.
+    nonisolated static func modified(_ url: URL) -> Date? {
+        let changed = dates(url).changed
+        return changed == .distantPast ? nil : changed
+    }
+
+    /// One note, read from its file. `date`: when it was begun, as its name says.
+    nonisolated static func entry(at url: URL, date: Date) -> Entry? {
+        let (changed, added) = dates(url)
+        guard let markdown = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        let note = SavedNote(markdown: markdown)
+        let said = note.transcript.lines.map(\.plain).joined(separator: " ")
+        let speakers = note.transcript.speakers
+        let heading = NoteModel.isDefault(note.title, for: note.started ?? date)
+            ? said.prefix(120).split(whereSeparator: \.isWhitespace).joined(separator: " ") : note.title
+        return Entry(url: url, date: note.started ?? date, changed: changed, added: added, note: note, heading: heading, words: note.transcript.words,
+                     shape: note.transcript.slices(18, duration: max(1, note.duration)),
+                     people: speakers.compactMap { if case .named(let name) = $0 { name } else { nil } })
     }
 
     // MARK: The list

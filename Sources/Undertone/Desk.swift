@@ -215,6 +215,18 @@ final class Desk {
     /// A preview does not show what the owner dictated.
     private static let sample = [Dictation(date: .now, text: "Ti mando il contratto firmato entro stasera, poi sentiamoci per il budget.", seconds: 5, app: "Mail")]
 
+    /// A note asked for from outside the window: it is on the page whatever was there.
+    func arrive(at entry: NoteLibrary.Entry) {
+        withAnimation(shapeMotion) {
+            seeking = false
+            filter = .init()
+            move(.notes)
+            put(entry)
+            sheet = false
+        }
+        seeker.reset()
+    }
+
     func open(_ result: Seeker.Result) {
         switch result.place {
         case .dictation(let text): seeker.copy(text, of: result.id)
