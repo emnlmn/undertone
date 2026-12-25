@@ -1921,6 +1921,11 @@ struct CallMark: Shape {
         self.segments = segments
     }
 
+    private init(path: String) { segments = SVGPath.parse(path) ?? [] }
+
+    /// Model Context Protocol's own mark, on the same grid and from the same place as the apps'.
+    static let mcp = CallMark(path: CallMarks.mcp)
+
     /// Every mark read once, the first time one is drawn.
     private static let parsed: [String: [SVGPath.Segment]] = CallMarks.names.reduce(into: [:]) { marks, name in
         marks[name] = CallMarks.path(for: name).flatMap(SVGPath.parse)

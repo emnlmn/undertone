@@ -60,6 +60,11 @@ final class Controller {
     private lazy var welcome = Onboarding(setup: setup)
     /// The CallWatch, on macOS 14.2 and later.
     private var callWatch: AnyObject?
+    private var agentDoor: AgentServer?
+    /// The recording an agent began, by the handle it was given: only that one can it stop.
+    private var agentRecording: (handle: String, note: NoteModel)?
+    /// When agents started notes, in the last minute.
+    private var agentStarts: [Date] = []
     /// The call the open note was taken from, by its app's bundle identifier: when its microphone goes off, the note ends.
     private var noteCall: String?
     /// ✕ on the offer, in a row, by app: at the second the pill asks whether to stop offering for that app.
@@ -119,6 +124,7 @@ final class Controller {
                 guard let self, notetaker.isRunning else { return nil }
                 return notetaker.model?.file
             }
+            openAgentDoor()
         }
 
         overlay.model.onMicrophone = { [weak self] in self?.handle(.click) }
@@ -300,6 +306,7 @@ final class Controller {
         Task { await reloadVocabularyIfChanged() }
         noteCall = call?.bundleID
         let microphone = Microphones.current()
+        agentRecording = nil
         let note = notetaker.start(microphone: microphone, call: call ?? currentCall)
         note.call = call?.name
         overlay.show(.listening(handsFree: true, note: true, since: note.started))
@@ -411,24 +418,32 @@ final class Controller {
     private func autoStart(_ app: CallApps.App) {
         startNote(from: "a \(app.name) call, by itself", call: app, quietly: true)
         guard notetaker.isRunning else { return }
+        announceStart(String(localized: "\(app.name) notes started automatically"),
+                      spoken: String(localized: "\(app.name) notes started automatically. Stop within 5 seconds to keep nothing."),
+                      from: "a \(app.name) call")
+    }
+
+    /// For a note the owner did not start by hand: the line under the island with Stop, for `autoGrace`, and the same said by VoiceOver.
+    private func announceStart(_ line: String, spoken: String, from source: String) {
+        let note = notetaker.model
         overlay.banner(
-            String(localized: "\(app.name) notes started automatically"),
-            action: (String(localized: "Stop"), { [weak self] in self?.discardNote(app) }),
+            line,
+            action: (String(localized: "Stop"), { [weak self] in self?.discardNote(note, from: source) }),
             for: Self.autoGrace, recording: true
         )
         NSAccessibility.post(
             element: NSApp as Any, notification: .announcementRequested,
-            userInfo: [.announcement: String(localized: "\(app.name) notes started automatically. Stop within 5 seconds to keep nothing."),
-                       .priority: NSAccessibilityPriorityLevel.high.rawValue]
+            userInfo: [.announcement: spoken, .priority: NSAccessibilityPriorityLevel.high.rawValue]
         )
     }
 
-    /// Stop on a note started by itself: nothing of it is kept. The automatic start stays; Settings turns it off.
-    private func discardNote(_ app: CallApps.App) {
-        guard notetaker.isRunning else { return }
-        log.info("Note started by itself in \(app.name, privacy: .public) discarded")
+    /// Stop on a note that started without the owner's hand: nothing of it is kept. An automatic start stays; Settings turns it off.
+    private func discardNote(_ note: NoteModel?, from source: String) {
+        guard notetaker.isRunning, notetaker.model === note else { return }
+        log.info("Note started from \(source, privacy: .public) discarded")
         Sounds.playStop()
         noteCall = nil
+        agentRecording = nil
         window.close()
         overlay.hide()
         Task {
@@ -464,21 +479,25 @@ final class Controller {
         guard !notetaker.isRunning, session == nil, canListen() else { return }
         let microphone = Microphones.current()
         guard notetaker.resume(note, microphone: microphone, call: currentCall) else { return }
+        agentRecording = nil
         log.info("Note resumed")
         noteCall = currentCall?.bundleID
         overlay.show(.listening(handsFree: true, note: true, since: note.started))
         Sounds.playStart()
     }
 
-    private func stopNote(callEnded: Bool = false) {
-        guard notetaker.isRunning else { return }
+    /// Returns the ending of the note, for who waits until it is saved.
+    @discardableResult
+    private func stopNote(callEnded: Bool = false) -> Task<NoteModel?, Never>? {
+        guard notetaker.isRunning else { return nil }
         Sounds.playStop()
         noteCall = nil
+        agentRecording = nil
         overlay.show(.writing)
-        Task {
+        return Task {
             let note = await notetaker.stop()
             if overlay.model.mode == .writing { overlay.hide() }
-            guard let note else { return }
+            guard let note else { return nil }
             if note.file == nil {
                 overlay.banner(String(localized: "Nothing heard."), for: 2)
             } else {
@@ -494,6 +513,114 @@ final class Controller {
                     askNames(after: 6.5)
                 }
             }
+            return note
+        }
+    }
+
+    // MARK: Agents
+
+    /// What `Undertone --mcp` asks of the app (see `AgentSocket`): one writer of the notes, here, and the only one who records.
+    private func openAgentDoor() {
+        let elsewhere = ProcessInfo.processInfo.environment["UNDERTONE_NOTES"] != nil
+        let path = AgentSocket.path(support: Paths.folder, otherNotes: elsewhere ? Notes.folder : nil)
+        do {
+            agentDoor = try AgentServer(path: path) { [weak self] request in
+                await self?.answer(request) ?? .refused("Undertone is closing.")
+            }
+        } catch {
+            log.error("Agents cannot reach the app: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    func quit() {
+        agentDoor?.stop()
+        agentDoor = nil
+    }
+
+    private func answer(_ request: AgentRequest) async -> AgentReply {
+        switch request {
+        case .status:
+            guard notetaker.isRunning, let note = notetaker.model else { return .done([:]) }
+            return .done(["id": .string(NoteFiles.id(for: note.started)), "title": .string(note.title),
+                          "started": .string(ISO8601DateFormatter().string(from: note.started))])
+        case .open(let id):
+            // The note being taken may have no file yet.
+            if notetaker.isRunning, let note = notetaker.model, NoteFiles.id(for: note.started) == id {
+                window.show(note)
+                window.focus()
+            } else {
+                NoteDoor.enter(id)
+            }
+            return .done([:])
+        case .start(let title, let client):
+            return agentStart(title: title, client: client)
+        case .stop(let recording):
+            return await agentStop(recording)
+        case .edit(let id, let edit):
+            return agentWrite(edit, in: id)
+        }
+    }
+
+    /// A note an agent asks for starts as one that starts by itself: seen, said, and to be stopped for a moment.
+    private func agentStart(title: String?, client: String?) -> AgentReply {
+        if notetaker.isRunning, let note = notetaker.model {
+            return .refused("A note is already being taken: its id is \(NoteFiles.id(for: note.started)).")
+        }
+        guard session == nil, !gesture.isOpen else { return .refused("A dictation is open: try again when it has ended.", later: true) }
+        switch model {
+        case .loading: return .refused("Undertone is still loading the speech model: try again in a moment.", later: true)
+        case .failed: return .refused("Undertone's speech model failed to load: the owner has to look at it.")
+        case .ready: break
+        }
+        // Not asked for here: the system's question would come from nowhere.
+        guard Permissions.microphone == .authorized else { return .refused("Undertone may not use the microphone: the owner has to allow it.") }
+        agentStarts.removeAll { Date().timeIntervalSince($0) > 60 }
+        guard agentStarts.count < 3 else { return .refused("Three notes were started in the last minute: wait before starting another.") }
+
+        let named: String?
+        do { named = try title.map(NoteEdits.title) } catch { return .refused((error as? NoteEdits.Refused)?.why ?? "That title cannot be used.") }
+        let name = client.map { Cleaned.line($0, limit: 30) }.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "An agent")
+        startNote(from: "an agent", quietly: true)
+        guard notetaker.isRunning, let note = notetaker.model else { return .refused("The note did not start.") }
+        agentStarts.append(Date())
+        if let named { note.title = named }
+        let recording = UUID().uuidString
+        agentRecording = (recording, note)
+        announceStart(String(localized: "\(name) started a note"),
+                      spoken: String(localized: "\(name) started a note. Stop within 5 seconds to keep nothing."), from: "an agent")
+        return .done(["id": .string(NoteFiles.id(for: note.started)), "started": .string(ISO8601DateFormatter().string(from: note.started)),
+                      "recording": .string(recording)])
+    }
+
+    /// Only the recording an agent began, by its handle.
+    private func agentStop(_ recording: String) async -> AgentReply {
+        guard let mine = agentRecording, mine.handle == recording, mine.note === notetaker.model, mine.note.recording,
+              let ending = stopNote() else {
+            return .refused("There is no recording with that handle going on: it has ended, or it was never yours.")
+        }
+        guard let note = await ending.value, note.file != nil else {
+            return .done(["saved": false, "words": 0, "message": "Nothing was heard, so no note was saved."])
+        }
+        return .done(["saved": true, "id": .string(NoteFiles.id(for: note.started)), "words": .int(note.transcript.words)])
+    }
+
+    private func agentWrite(_ edit: NoteEdits.Edit, in id: String) -> AgentReply {
+        let own = notetaker.model.flatMap { NoteFiles.id(for: $0.started) == id && !$0.removed ? $0 : nil }
+        // Before its first words the note being taken has no file yet.
+        if let own, own.recording, own.file == nil { notetaker.save(own, empty: true) }
+        guard let url = own?.file ?? Notes.all(in: Notes.folder).first(where: { NoteFiles.id(of: $0.url) == id })?.url else {
+            return .refused("There is no note with that id.")
+        }
+        do {
+            // What the model has that the file has not yet, first.
+            if let own, own.recording { notetaker.save(own) }
+            let after = try NoteEdits.write(edit, to: url)
+            own?.absorb(after)
+            return .done([:])
+        } catch let refused as NoteEdits.Refused {
+            return .refused(refused.why)
+        } catch {
+            return .refused("The note could not be written: \(error.localizedDescription)")
         }
     }
 
@@ -557,9 +684,14 @@ final class Controller {
             overlay.askNames([.init(id: 1, words: "Allora, la pagina iniziale di un fascicolo", name: "Emanuele", guess: "Emanuele"),
                               .init(id: 2, words: "Sì, giovedì va bene anche per me", name: "Sara", guess: "Sara")],
                              for: 60, save: { print("saved", $0) }, decline: {})
-        case "settings", "settings-general", "settings-microphones", "settings-dictation", "settings-voices":
+        case "settings", "settings-general", "settings-microphones", "settings-dictation", "settings-voices", "settings-mcp":
             window.settings(SettingsPage(rawValue: String(state.dropFirst("settings-".count))) ?? .general, front: false)
             window.preview(CommandLine.arguments)
+            // `settings-mcp connect` and `disconnect`: as a click on the button for all, in the made-up home beside UNDERTONE_NOTES.
+            if ProcessInfo.processInfo.environment["UNDERTONE_NOTES"] != nil, let word = ["connect", "disconnect"].first(where: CommandLine.arguments.contains) {
+                let list = AgentList.shared
+                Task { await list.refresh(); word == "connect" ? list.connect(list.waiting) : list.disconnect(list.connected) }
+            }
         case "settings-shortcuts", "settings-shortcuts-listening", "settings-shortcuts-held", "settings-shortcuts-refused", "settings-shortcuts-pressed":
             window.settings(.shortcuts, front: false)
             window.preview(CommandLine.arguments)
@@ -1024,13 +1156,7 @@ final class Controller {
 /// The Notetaker's notes: one Markdown file each, in ~/Library/Application Support/Undertone/Notes.
 enum Notes {
     /// The notes saved, newest first: each file with the moment it was begun, read from its name.
-    static func all(in folder: URL) -> [(url: URL, date: Date)] {
-        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        let dated = files.filter { $0.pathExtension == "md" }.compactMap { url -> (url: URL, date: Date)? in
-            fileName.date(from: url.deletingPathExtension().lastPathComponent).map { (url: url, date: $0) }
-        }
-        return dated.sorted { $0.date > $1.date }
-    }
+    static func all(in folder: URL) -> [(url: URL, date: Date)] { NoteFiles.all(in: folder) }
 
     /// `UNDERTONE_NOTES`: another folder, to try the window without touching the owner's notes.
     static let folder = ProcessInfo.processInfo.environment["UNDERTONE_NOTES"].map { URL(fileURLWithPath: $0, isDirectory: true) }
@@ -1039,15 +1165,8 @@ enum Notes {
     static let deleted = folder.deletingLastPathComponent().appendingPathComponent(folder.lastPathComponent == "Notes" ? "Deleted Notes" : folder.lastPathComponent + "-deleted", isDirectory: true)
     static let keptDays = 30
 
-    private static let fileName: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        return f
-    }()
-
     /// The file of the note begun at `date`.
     static func url(for date: Date) -> URL {
-        folder.appendingPathComponent("\(fileName.string(from: date)).md")
+        folder.appendingPathComponent("\(NoteFiles.id(for: date)).md")
     }
 }

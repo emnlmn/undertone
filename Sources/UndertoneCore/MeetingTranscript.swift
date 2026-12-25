@@ -346,8 +346,10 @@ public struct MeetingTranscript: Sendable, Equatable {
 
     /// The note as Markdown: the header when given, a title, then each turn with its speaker and time, and the pictures of
     /// the shared screen where they were taken. Only final lines.
-    public func markdown(title: String, header: Header? = nil) -> String {
-        var out = (header.map { $0.yaml + "\n" } ?? "") + "# \(title)\n"
+    /// `extras`: what the owner or an agent put in the file, written back as it was.
+    public func markdown(title: String, header: Header? = nil, extras: NoteExtras = .init()) -> String {
+        var out = (header.map { extras.adding(to: $0.yaml) + "\n" } ?? "") + "# \(title)\n"
+        if !extras.preface.isEmpty { out += "\n\(extras.preface)\n" }
         var final = self
         final.lines = lines.filter(\.final)
         var pending = shots[...]

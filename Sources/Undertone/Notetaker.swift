@@ -73,9 +73,25 @@ final class NoteModel {
     /// As the interface says it: that first title in today's language, whatever the file was written in.
     var shownTitle: String { untitled ? String(localized: "Note · ") + Self.titleDate.string(from: started) : title }
 
-    nonisolated static func isDefault(_ title: String, for date: Date) -> Bool {
-        let time = Calendar.current.dateComponents([.hour, .minute], from: date)
-        return title.isEmpty || title.contains(" · ") && title.hasSuffix(String(format: "%02d:%02d", time.hour ?? 0, time.minute ?? 0))
+    nonisolated static func isDefault(_ title: String, for date: Date) -> Bool { SavedNote.isDefault(title, for: date) }
+
+    /// What stands before the transcript: the owner's words, a summary.
+    var preface: String { saved?.preface ?? extras.preface }
+
+    /// What the file holds that the model does not write by itself, taken from it before it is written again.
+    private(set) var extras = NoteExtras()
+    /// The file as `extras`, the title and the pin were last taken from it or written to it.
+    fileprivate var absorbed: String?
+
+    /// Takes in what was changed in the file since it was last seen: by an agent, or by the owner in another app.
+    func absorb(_ file: String) {
+        guard file != absorbed else { return }
+        var title = title, pinned = pinned, extras = extras
+        NoteExtras.absorb(file, since: absorbed, title: &title, pinned: &pinned, extras: &extras)
+        if title != self.title { self.title = title }
+        if pinned != self.pinned { self.pinned = pinned }
+        if extras != self.extras { self.extras = extras }
+        absorbed = file
     }
 
     /// Changes the note's file and only what `edit` changes in it: the owner may have written in it since.
@@ -88,7 +104,7 @@ final class NoteModel {
     }
 
     var markdown: String {
-        transcript.markdown(title: title, header: .init(started: started, ended: ended, voices: transcript.hasVoices, pinned: pinned))
+        transcript.markdown(title: title, header: .init(started: started, ended: ended, voices: transcript.hasVoices, pinned: pinned), extras: extras)
     }
 
     /// The file as it was last written, to see whether the owner has changed it since.
@@ -386,18 +402,21 @@ final class Notetaker {
     }
 
     /// Writes the note as Markdown in the Notes folder, once it has a line. `target` is a note that may have ended: a picture's
-    /// text can arrive after.
-    func save(_ target: NoteModel? = nil) {
+    /// text can arrive after. `empty`: written with no line yet, for an agent that writes in it.
+    func save(_ target: NoteModel? = nil, empty: Bool = false) {
         guard keeps, let model = target ?? model, !model.removed,
               // Once it has a file, that is written even with nothing left: a picture deleted is not to stay in it.
-              model.file != nil || !model.transcript.isEmpty || !model.transcript.shots.isEmpty else { return }
+              empty || model.file != nil || !model.transcript.isEmpty || !model.transcript.shots.isEmpty else { return }
         let url = model.file ?? Notes.url(for: model.started)
         do {
             try FileManager.default.createDirectory(at: Notes.folder, withIntermediateDirectories: true)
+            // The note is written whole: what was put in its file meanwhile is taken from there first, or it would be lost.
+            if let there = try? String(contentsOf: url, encoding: .utf8) { model.absorb(there) }
             let text = model.markdown
             try text.write(to: url, atomically: true, encoding: .utf8)
             model.file = url
             model.written = text
+            model.absorbed = text
         } catch {
             log.error("Note not written: \(error.localizedDescription, privacy: .public)")
         }

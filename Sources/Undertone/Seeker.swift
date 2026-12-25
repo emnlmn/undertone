@@ -168,34 +168,28 @@ final class Seeker {
     }
 
     nonisolated private static func items(of entry: NoteLibrary.Entry, _ gone: Bool) -> [Item] {
-        let transcript = entry.note.transcript
         let whole = whole(entry, gone ? .deleted : .notes)
-        var out = [Item(passage: .init(whole.text, about: (entry.people + entry.note.tags).joined(separator: " "), date: entry.date), result: whole)]
-        // A note without a name goes by its first words, which are found where they were said.
-        let named = !NoteModel.isDefault(entry.note.title, for: entry.note.started ?? entry.date)
-        if !named, !gone { out = [] }
-        for word in entry.people + entry.note.tags {
-            out.append(Item(passage: .init(word, about: whole.text, date: entry.date), result: Result(
-                id: whole.id + "-about-" + word, kind: whole.kind, text: word, line: whole.text + " · " + whole.line, place: whole.place)))
+        let named = entry.note.isNamed(begun: entry.date)
+        // What is looked in, and how a note is cut for it, an agent's search shares (`NotePassages`); here is how a result reads.
+        return NotePassages.of(entry.note, title: whole.text, named: named, gone: gone, date: entry.date, shown: \.shown).map { place, passage in
+            let result: Result = switch place {
+            case .title:
+                whole
+            case .about:
+                Result(id: whole.id + "-about-" + passage.text, kind: whole.kind, text: passage.text, line: whole.text + " · " + whole.line, place: whole.place)
+            case .preface:
+                Result(id: whole.id + "-preface", kind: whole.kind, text: passage.text, line: whole.text + " · " + whole.line, place: whole.place)
+            case .said(let speaker, let start, let beat):
+                Result(id: entry.url.path + beat, kind: gone ? .deleted : .said, text: passage.text,
+                       line: [speaker.shown + " " + MeetingTranscript.clock(start), named ? whole.text : nil, day(entry.date)].compactMap(\.self).joined(separator: " · "),
+                       place: .note(entry, time: start, picture: nil))
+            case .slide(let path, let start):
+                Result(id: entry.url.path + path, kind: gone ? .deleted : .screens, text: passage.text,
+                       line: [MeetingTranscript.clock(start), whole.text, day(entry.date)].joined(separator: " · "),
+                       place: .note(entry, time: start, picture: path))
+            }
+            return Item(passage: passage, result: result)
         }
-        if !entry.note.preface.isEmpty {
-            out.append(Item(passage: .init(entry.note.preface, date: entry.date), result: Result(
-                id: whole.id + "-preface", kind: whole.kind, text: entry.note.preface, line: whole.text + " · " + whole.line, place: whole.place)))
-        }
-        for beat in transcript.beats where !beat.lines.isEmpty {
-            let text = beat.lines.map(\.plain).joined(separator: " "), who = beat.speaker.shown
-            out.append(Item(passage: .init(text, about: whole.text + " " + who, date: entry.date), result: Result(
-                id: entry.url.path + beat.id, kind: gone ? .deleted : .said, text: text,
-                line: [who + " " + MeetingTranscript.clock(beat.start), named ? whole.text : nil, day(entry.date)].compactMap(\.self).joined(separator: " · "),
-                place: .note(entry, time: beat.start, picture: nil))))
-        }
-        for shot in transcript.shots where !shot.text.isEmpty {
-            out.append(Item(passage: .init(shot.text.joined(separator: " "), about: whole.text, date: entry.date), result: Result(
-                id: entry.url.path + shot.path, kind: gone ? .deleted : .screens, text: shot.text.joined(separator: " "),
-                line: [MeetingTranscript.clock(shot.start), whole.text, day(entry.date)].joined(separator: " · "),
-                place: .note(entry, time: shot.start, picture: shot.path))))
-        }
-        return out
     }
 
     nonisolated private static func whole(_ entry: NoteLibrary.Entry, _ kind: Kind) -> Result {
@@ -219,6 +213,7 @@ final class Seeker {
             .dictation: [String(localized: "Text Preview"), String(localized: "Smart Cleanup"), String(localized: "Offer Notes for Calls"),
                          String(localized: "Capture Shared Screens"), String(localized: "Show Notes in Spotlight"), String(localized: "Start Notes Automatically")],
             .voices: [String(localized: "Tell Voices Apart"), String(localized: "Known Voices")],
+            .mcp: [String(localized: "Connect an Agent"), "Claude Code"],
         ]
         return SettingsPage.allCases.flatMap { page in
             ([page.title] + (on[page] ?? [])).map { name in

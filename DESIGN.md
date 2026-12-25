@@ -125,8 +125,11 @@ inside a window has a shadow.
   apart; over a note the part on screen is lit and the rest dim. The pointer says when, who and how much of the note is theirs, and lights
   their part of every bar; a click goes there.
 - **Note page:** the title is changed in place. Under it one `dim` line, and behind it the details: the front matter in words, the owner's own
-  keys as written, and the voiceprint of everyone known. Text 15 on lines of 680 at most. The transcript follows what is said only while
-  it is at the end; scrolled back, a "New text" button takes it there. Searched words are marked black on `light`.
+  keys as written, and the voiceprint of everyone known. Text 15 on lines of 680 at most.
+  The transcript follows what is said only while it is at the end; scrolled back, a "New text" button takes it there. Searched words are
+  marked black on `light`.
+- **Column:** the note and the settings have the same one, 680 wide with 40 at its sides (24 when narrow). In a wider page it stands in the
+  middle, a note together with its picture: never all the spare room on one side.
 - **Shared screens in a note:** one time, drawn once. Under the note's shape a thin line is cut in chapters, one for each picture, from when it
   came up to the next; the one of the part being read is lit. That picture stands beside the words, the only one on the page: it changes as
   one reads, and follows the pointer along the shape. Before the first one it waits, dimmed. Under 620 of page it is a small frame at the end of

@@ -3,6 +3,9 @@ import AppKit
 import FluidAudio
 import Foundation
 
+// `Undertone --mcp`: an MCP server over stdio for the agent the owner connects (MCPProcess). First of all: nothing else is to start.
+if CommandLine.arguments.contains("--mcp") { MCPProcess.run() }
+
 // `Undertone --transcribe <audio file>`: loads the model (downloading it the first time), prints the text and ends.
 // For development and checks; the app never takes this path.
 if let flag = CommandLine.arguments.firstIndex(of: "--transcribe"), CommandLine.arguments.count > flag + 1 {

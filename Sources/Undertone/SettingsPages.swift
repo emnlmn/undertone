@@ -7,7 +7,7 @@ import UndertoneCore
 /// The settings' pages. No Save: a change is made the moment it is chosen. Everything works from the keyboard: ⌘1 to ⌘5 for the
 /// pages, Tab through a page, Space for a switch, Esc back to the notes.
 enum SettingsPage: String, CaseIterable {
-    case general, microphones, shortcuts, dictation, voices
+    case general, dictation, microphones, shortcuts, voices, mcp
 
     var title: String {
         switch self {
@@ -16,16 +16,18 @@ enum SettingsPage: String, CaseIterable {
         case .shortcuts: String(localized: "Shortcuts")
         case .dictation: String(localized: "Dictation and Notes")
         case .voices: String(localized: "Voices")
+        case .mcp: "MCP"
         }
     }
 
-    var symbol: String {
+    @ViewBuilder var icon: some View {
         switch self {
-        case .general: "gearshape.fill"
-        case .microphones: "mic.fill"
-        case .shortcuts: "keyboard.fill"
-        case .dictation: "waveform"
-        case .voices: "person.wave.2.fill"
+        case .general: Image(systemName: "gearshape.fill")
+        case .microphones: Image(systemName: "mic.fill")
+        case .shortcuts: Image(systemName: "keyboard.fill")
+        case .dictation: Image(systemName: "waveform")
+        case .voices: Image(systemName: "person.wave.2.fill")
+        case .mcp: CallMark.mcp.frame(width: 16, height: 16)
         }
     }
 }
@@ -60,9 +62,10 @@ struct SettingsPages: View {
             }
             .padding(.top, NotePage.bar + 11)
             .padding(.bottom, 48)
-            .padding(.horizontal, desk.narrow ? 24 : 40)
-            .frame(maxWidth: 680, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, NotePage.edge(desk))
+            // The same column as a note's, in the middle of whatever room there is: from one to the other the title stays where it is.
+            .frame(maxWidth: NotePage.words + 2 * NotePage.edge(desk), alignment: .leading)
+            .frame(maxWidth: .infinity)
             .background(OverlayScroller())
         }
         .scrollBounceBehavior(.basedOnSize)
@@ -90,6 +93,7 @@ struct SettingsPages: View {
         case .shortcuts: ShortcutsPage()
         case .dictation: DictationPage(controller: controller, state: state)
         case .voices: VoicesPage(names: VoiceNames.shared, state: state)
+        case .mcp: MCPPage()
         }
     }
 }
@@ -333,6 +337,147 @@ private struct VoicesPage: View {
         .sheet(isPresented: Binding(get: { state.adding }, set: { state.adding = $0 })) {
             AddVoice(names: names) { state.adding = false }
         }
+    }
+}
+
+/// The notes given to AI agents: nothing is turned on here, an agent is told in its own settings how to start `Undertone --mcp`.
+private struct MCPPage: View {
+    private let list = AgentList.shared
+
+    var body: some View {
+        Group {
+            Section("Connect an Agent", line: "Undertone adds itself to the agent's settings and changes nothing else in them.") {
+                if let found = list.found {
+                    if found.isEmpty { RowLabel(title: "No Agent Found on This Mac", line: "Set one up by hand, below.") }
+                    if found.count > 1 { all }
+                    ForEach(found) { AgentRow(found: $0, list: list) }
+                }
+            }
+            Section("Set Up by Hand", line: "For an agent that isn't above.") {
+                CopyRow(title: "Claude Code", line: "A command to paste in Terminal.", button: "Copy Command") { AgentSetup.claudeCommand }
+                CopyRow(title: "Other Clients", line: "For the configuration file of Claude Desktop, Cursor and other MCP clients.", button: "Copy JSON") { AgentSetup.json }
+            }
+            Section("What an Agent Can Do", line: "It can't delete a note or change a transcript.") {
+                RowLabel(title: "Read and Search", line: "Titles, people, tags, summaries, what was said and the text on shared screens.")
+                RowLabel(title: "Write in a Note", line: "A summary, a title or tags, also while the note is being taken.")
+                RowLabel(title: "Start a Note", line: "You hear it and see it start, and have 5 seconds to stop it. It can end only a note it started.")
+            }
+            Section("Where Your Notes Go", line: "Undertone sends nothing anywhere. What an agent reads goes to the model it uses, which may be in the cloud.") { EmptyView() }
+        }
+        .task { await list.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in Task { await list.refresh() } }
+    }
+
+    /// Connects those that are not, then takes them all away: it stays where it is while the ones below it change.
+    private var all: some View {
+        let waiting = list.waiting, connected = list.connected
+        return HStack(spacing: 20) {
+            RowLabel(title: "All of Them", line: "An agent you connect can read all your notes.")
+            if !list.busy.isEmpty {
+                ProgressView().controlSize(.small).frame(height: 30)
+            } else if !waiting.isEmpty {
+                Button { list.connect(waiting) } label: { SmallLabel { Text("Connect All") } }.buttonStyle(PillPress())
+            } else if !connected.isEmpty {
+                Button { list.disconnect(connected) } label: { SmallLabel { Text("Disconnect All") } }.buttonStyle(PillPress())
+            }
+        }
+        .frame(minHeight: 34)
+    }
+}
+
+/// An agent on this Mac: its icon, whether it has the notes, and the button that gives them or takes them away.
+private struct AgentRow: View {
+    let found: AgentConnections.Found
+    let list: AgentList
+
+    private var name: String { found.agent.name }
+    private var connected: Bool { found.state == .connected }
+
+    var body: some View {
+        HStack(spacing: 14) {
+            icon.frame(width: 32, height: 32).accessibilityHidden(true)
+            HStack(spacing: 20) {
+                // A name, the same in every language.
+                RowLabel(title: LocalizedStringKey(name), line: line)
+                if list.busy.contains(found.id) {
+                    ProgressView().controlSize(.small).frame(height: 30)
+                } else {
+                    Button { connected ? list.disconnect([found]) : list.connect([found]) } label: {
+                        SmallLabel { Text(connected ? "Disconnect" : "Connect") }
+                    }
+                    .buttonStyle(PillPress())
+                    .accessibilityLabel(connected ? Text("Disconnect \(name)") : Text("Connect \(name)"))
+                }
+            }
+        }
+        .frame(minHeight: 34)
+    }
+
+    @ViewBuilder private var icon: some View {
+        if let app = found.app {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: app.path)).resizable()
+        } else {
+            // The size an app's icon has inside its margin.
+            RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Style.ink.opacity(0.1)).padding(3)
+                .overlay { Image(systemName: "terminal").font(.system(size: 13, weight: .medium)).foregroundStyle(Style.dim) }
+        }
+    }
+
+    private var line: LocalizedStringKey? {
+        switch list.news[found.id] {
+        case .connected(let open?): return "Connected. Quit and reopen \(open) to use it now."
+        case .connected(nil): return "Connected, from the next time you open it."
+        case .failed(.unreadable(let file)): return "\(file) can't be read. Nothing was changed."
+        case .failed(.refused): return "\(name) didn't take the change. Set it up by hand, below."
+        case .failed(.notInstalled): return "Move Undertone to the Applications folder first."
+        case nil: break
+        }
+        switch found.state {
+        case .off: return nil
+        case .connected: return "Connected"
+        case .stale: return "Turned off, or set up for another copy of Undertone."
+        case .unreadable: return "\(list.settings(of: found.agent)) can't be read."
+        }
+    }
+}
+
+/// Something to paste elsewhere, and the button that copies it.
+private struct CopyRow: View {
+    let title: LocalizedStringKey
+    let line: LocalizedStringKey
+    let button: LocalizedStringKey
+    let text: () -> String
+    @State private var copied = false
+
+    var body: some View {
+        HStack(spacing: 20) {
+            RowLabel(title: title, line: line)
+            Button {
+                Inserter.copy(text())
+                copied = true
+                Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
+            } label: {
+                SmallLabel { Text(copied ? "Copied" : button) }
+            }
+            .buttonStyle(PillPress())
+        }
+    }
+}
+
+/// What a client is given to start this app as an MCP server.
+private enum AgentSetup {
+    private static var path: String { Bundle.main.executablePath ?? CommandLine.arguments[0] }
+
+    static var claudeCommand: String {
+        // Quoted for the shell, whatever the folder is called.
+        "claude mcp add --scope user undertone -- '" + path.replacingOccurrences(of: "'", with: #"'\''"#) + "' --mcp"
+    }
+
+    /// As the clients that are set up with a file take it.
+    static var json: String {
+        let servers: [String: Any] = ["mcpServers": ["undertone": ["command": path, "args": ["--mcp"]] as [String: Any]]]
+        let data = try? JSONSerialization.data(withJSONObject: servers, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+        return String(decoding: data ?? Data(), as: UTF8.self)
     }
 }
 

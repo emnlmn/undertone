@@ -33,6 +33,7 @@ Wispr Flow and Superwhisper are the reference products. Undertone's difference i
 - One window for the notes and the settings, light or dark: every note, searchable, filtered, pinned, with its details; opened from the menu, or beside the call when a note starts.
 - A deleted note stays 30 days in `~/Library/Application Support/Undertone/Deleted Notes`, then moves to the Mac's Trash.
 - Every shortcut can be changed in Settings; dictation can be one key held (fn, a right-hand ⌘ ⌥ ⌃, an F key) or a combination.
+- AI agents, connected by the owner over MCP (`Undertone --mcp`) with a click in Settings, list, search and read the notes, write a summary, title or tags, show a note, and start or stop one of their own. Undertone sends nothing anywhere; an agent that uses a model in the cloud sends there what it reads.
 - Vocabulary file of names the model favours; history of every dictation; microphone priority (an ordered list; the first one connected is used, never the built-in one with the lid closed).
 - 25 European languages; punctuation and capitals from the model.
 - Undecided: text cleanup with a local LLM; a settings window.

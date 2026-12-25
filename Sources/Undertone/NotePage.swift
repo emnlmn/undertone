@@ -22,7 +22,8 @@ struct NotePage: View {
     @State private var peeked: String?
     /// The words have gone up under the header: the name is in the row at the top.
     @State private var scrolled = false
-    @State private var width: CGFloat = 752
+    /// How wide the page is, once it has been laid out.
+    @State private var measured: CGFloat?
     /// The picture that was opened, before any other was turned to.
     @State private var from: String?
     @State private var copied = false
@@ -36,7 +37,15 @@ struct NotePage: View {
 
     /// Among the deleted it is only read.
     private var gone: Bool { desk.shelf == .deleted }
-    private var margin: CGFloat { desk.narrow ? 24 : 40 }
+    private var width: CGFloat { measured ?? desk.room - (desk.list && !desk.narrow ? desk.listWidth : 0) }
+    /// The least at the sides of the page.
+    private var edge: CGFloat { Self.edge(desk) }
+    static func edge(_ desk: Desk) -> CGFloat { desk.narrow ? 24 : 40 }
+    /// The widest the note is: its words, and the screen beside them when it has any.
+    private var column: CGFloat { shots.isEmpty ? Self.words : Self.words + 40 + 480 }
+    /// In a wider page the note stands in the middle, with the same room on both sides.
+    private var margin: CGFloat { max(edge, ((width - column) / 2).rounded()) }
+    static let words: CGFloat = 680
     private var shots: [MeetingTranscript.Shot] { note.transcript.shots }
     /// With no words there are only the pictures to show.
     private var wordless: Bool { note.transcript.lines.isEmpty && !note.recording }
@@ -73,7 +82,7 @@ struct NotePage: View {
                         HStack(alignment: .top, spacing: 0) {
                             Transcript(note: note, figure: desk.figure, foot: voiced && !beside ? figureSize + 30 : 40, marks: spot?.forms ?? [], margin: margin, trailing: beside ? 24 : margin,
                                        target: target, current: $current, reading: reading, scrolled: $scrolled, fixed: gone, name: { desk.name($0, $1, in: note) },
-                                       wide: max(120, min(680, (beside ? width - companion - 16 - margin : width) - margin - (beside ? 24 : margin)))) { desk.mark($0, in: note) }
+                                       wide: max(120, min(Self.words, (beside ? width - companion - 16 - margin : width) - margin - (beside ? 24 : margin)))) { desk.mark($0, in: note) }
                             if beside {
                                 SlideCompanion(shots: shots, index: index, ahead: ahead, zoom: zoom, away: desk.slide != nil, turn: turn) { show(shots[index].path) }
                                     .frame(width: companion)
@@ -122,7 +131,7 @@ struct NotePage: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { measured = $0 }
         // A result of the search over everything: to its moment, and its picture; large when there are no words to stand beside.
         .task(id: spot) {
             guard let spot, let time = spot.time else { return }
@@ -168,7 +177,7 @@ struct NotePage: View {
                 pages
                 stop(small: width < 400)
             } else if gone {
-                if beneath { name }
+                if beneath { name.padding(.leading, max(0, margin - lead)) }
                 Spacer(minLength: 8)
                 pages
                 if let file = note.file {
@@ -176,7 +185,7 @@ struct NotePage: View {
                     PrimaryButton(title: "Put Back", isDefault: false) { desk.putBack(file) }
                 }
             } else {
-                if beneath { name }
+                if beneath { name.padding(.leading, max(0, margin - lead)) }
                 Spacer(minLength: 8)
                 if note.canResume {
                     Button { desk.resume(note) } label: {
@@ -198,10 +207,13 @@ struct NotePage: View {
                 if let file = note.file { SymbolButton(symbol: "trash", label: "Delete") { desk.delete(file) } }
             }
         }
-        .padding(.leading, desk.list ? margin : 122)
+        .padding(.leading, lead)
         .padding(.trailing, 16)
         .frame(height: Self.bar)
     }
+
+    /// Where the row begins: with the list away, after the window's own buttons.
+    private var lead: CGFloat { desk.list ? edge : 122 }
 
     /// In the smallest window only its mark, never a word cut short.
     private func stop(small: Bool) -> some View {
@@ -597,15 +609,13 @@ private struct Transcript: View {
             ScrollView {
                 // Not lazy: the rows have to be exactly where the text has them, and they are empty.
                 VStack(alignment: .leading, spacing: 0) {
-                    if let preface = note.saved?.preface, !preface.isEmpty {
-                        Text(verbatim: preface).font(.system(size: 15)).lineSpacing(5).foregroundStyle(Style.ink.opacity(0.8)).padding(.bottom, 22)
-                    }
+                    if !note.preface.isEmpty { Preface(text: note.preface).padding(.bottom, 22) }
                     Places(rows: rows, version: text.version, fixed: fixed, learns: note.saved == nil, name: name).equatable()
                 }
                 .background(alignment: .bottom) { pane(tall) }
                 .overlay(alignment: .bottom) { bar(tall) }
                 .animation(Style.fade, value: text.chosen)
-                .frame(maxWidth: 680, alignment: .leading)
+                .frame(maxWidth: NotePage.words, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, margin)
                 .padding(.trailing, trailing)
@@ -759,9 +769,47 @@ private struct Transcript: View {
                 }
             }
             .padding(24)
-        } else if note.saved?.preface.isEmpty != false {
+        } else if note.preface.isEmpty {
             Text("Nothing was heard").font(.system(size: 14)).foregroundStyle(Style.dim)
         }
+    }
+}
+
+/// What stands before the transcript, a summary above all: its headings, its lists and the marks inside a line.
+private struct Preface: View {
+    let text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(NoteMarkdown.blocks(text).enumerated()), id: \.offset) { _, block in
+                switch block {
+                case .heading(let level, let words):
+                    Text(inline(words)).font(.system(size: level < 3 ? 17 : 15, weight: .semibold))
+                        .padding(.top, 8).accessibilityAddTraits(.isHeader)
+                case .item(let mark, let depth, let words):
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(verbatim: mark).monospacedDigit().foregroundStyle(Style.dim)
+                        Text(inline(words))
+                    }
+                    .padding(.leading, CGFloat(depth) * 18)
+                case .code(let words):
+                    Text(verbatim: words).font(.system(size: 13, design: .monospaced))
+                case .words(let words):
+                    Text(inline(words))
+                }
+            }
+        }
+        .font(.system(size: 15))
+        .lineSpacing(5)
+        .foregroundStyle(Style.ink.opacity(0.8))
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func inline(_ words: String) -> AttributedString {
+        guard var out = try? AttributedString(markdown: words, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) else { return AttributedString(words) }
+        // An agent may have written it: a link goes to the web or to a mail, not to a file or another app.
+        for run in out.runs where run.link != nil && !["http", "https", "mailto"].contains(run.link?.scheme?.lowercased() ?? "") { out[run.range].link = nil }
+        return out
     }
 }
 

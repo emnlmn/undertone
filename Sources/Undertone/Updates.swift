@@ -55,7 +55,7 @@ final class Updates: NSObject {
         alert.informativeText = String(localized: "You have \(Self.currentVersion).")
         if canRestart { alert.addButton(withTitle: String(localized: "Restart Now")) }
         alert.addButton(withTitle: String(localized: "Later"))
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.comeForward()
         if alert.runModal() == .alertFirstButtonReturn { restartNow() }
     }
 

@@ -51,6 +51,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.controller = controller
     }
 
+    func applicationWillTerminate(_ notification: Notification) { controller?.quit() }
+
     /// A note chosen in Spotlight on macOS 14; later ones ask `OpenNote`.
     func application(_ application: NSApplication, continue activity: NSUserActivity, restorationHandler: @escaping ([any NSUserActivityRestoring]) -> Void) -> Bool {
         guard activity.activityType == CSSearchableItemActionType, let id = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String else { return false }

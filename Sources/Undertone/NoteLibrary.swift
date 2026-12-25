@@ -122,13 +122,8 @@ final class NoteLibrary {
         let (changed, added) = dates(url)
         guard let markdown = try? String(contentsOf: url, encoding: .utf8) else { return nil }
         let note = SavedNote(markdown: markdown)
-        let said = note.transcript.lines.map(\.plain).joined(separator: " ")
-        let speakers = note.transcript.speakers
-        let heading = NoteModel.isDefault(note.title, for: note.started ?? date)
-            ? said.prefix(120).split(whereSeparator: \.isWhitespace).joined(separator: " ") : note.title
-        return Entry(url: url, date: note.started ?? date, changed: changed, added: added, note: note, heading: heading, words: note.transcript.words,
-                     shape: note.transcript.slices(18, duration: max(1, note.duration)),
-                     people: speakers.compactMap { if case .named(let name) = $0 { name } else { nil } })
+        return Entry(url: url, date: note.started ?? date, changed: changed, added: added, note: note, heading: note.heading(begun: date),
+                     words: note.transcript.words, shape: note.transcript.slices(18, duration: max(1, note.duration)), people: note.people)
     }
 
     // MARK: The list

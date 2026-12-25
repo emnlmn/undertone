@@ -97,7 +97,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
         self.window = window
         setup.refresh()
         startWatching()
-        NSApp.activate()
+        NSApp.comeForward()
         window.makeKeyAndOrderFront(nil)
     }
 
@@ -218,7 +218,7 @@ private final class Flow {
     func allow(_ setup: Setup) {
         Task {
             _ = await Permissions.requestMicrophone()
-            NSApp.activate()
+            NSApp.comeForward()
             withAnimation(Style.shape) { setup.refresh() }
         }
     }
@@ -572,7 +572,7 @@ private struct EverywherePage: View {
             guard !Task.isCancelled else { return }
             withAnimation(reduceMotion ? Style.fade : Style.shape) { trying = true }
         }
-        .onChange(of: setup.accessibility) { _, granted in if granted { NSApp.activate() } }
+        .onChange(of: setup.accessibility) { _, granted in if granted { NSApp.comeForward() } }
     }
 
     private var title: String {

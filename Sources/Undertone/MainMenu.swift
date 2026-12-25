@@ -193,7 +193,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
     }
 
     static func about() {
-        NSApp.activate()
+        NSApp.comeForward()
         let style = NSMutableParagraphStyle()
         style.alignment = .center
         NSApp.orderFrontStandardAboutPanel(options: [.credits: NSAttributedString(

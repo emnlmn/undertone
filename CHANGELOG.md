@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Your notes for your AI agents.** The MCP page of Settings finds the agents on this Mac (Claude Code, Claude, Codex, Cursor, Devin, Antigravity, OpenCode and others) and connects them with a click, one or all. An agent reads and searches your notes, writes a summary, a title or tags, and starts or stops a note. Undertone sends nothing anywhere; an agent that uses a model in the cloud sends there what it reads.
+- Fixed: while a note was being taken, or taken up again, what you wrote in its file (text before the transcript, tags, your own fields, the title) was lost at the next sentence.
+- Fixed: the window, opened from the menu bar, could stay behind the other apps.
+- In a wide window, a note and the settings stand in the middle of the page and no longer leave all the empty space on the right.
 - **Your notes in Spotlight.** Press ⌘Space and search what was said: the note opens in Undertone. The index stays on your Mac. Turn it off in Settings, under Dictation and Notes.
 - **Updates itself.** New versions install when you aren’t using your Mac, never during a dictation, a note or a call. Turn it off in Settings, under General.
 - **Checked by Apple.** Undertone is now notarized: it opens like any other app.

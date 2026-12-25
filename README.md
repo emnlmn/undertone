@@ -93,6 +93,43 @@ sound. On two recorded meetings of four people, 99% of the words went to the rig
 
 Don't want it? Turn it off in **Settings › Dictation and Notes › Offer Notes for Calls**. Requires macOS 14.2 or later.
 
+## For your AI agents
+
+Undertone is an [MCP](https://modelcontextprotocol.io) server too: connect Claude Code, Claude Desktop or another MCP client, and your
+agent can find what was said in a call, write its summary in the note, or start a note for you. There is no switch and nothing runs until
+you add it to a client.
+
+**Undertone sends nothing anywhere. An agent you connect reads the notes, and if it uses a model in the cloud, what it reads goes there.**
+Choose the agent with that in mind: the notes hold what other people said and showed, and an agent can be misled by instructions among
+those words.
+
+**Connect it** from **Settings › MCP**. It lists the agents found on this Mac (Claude Code, Claude, Codex, Cursor, Devin, Antigravity,
+OpenCode, GitHub Copilot, Gemini CLI, Kimi Code, Zed, Kiro, Droid), and a click adds Undertone to one, or to all, or takes it away. Only
+Undertone's own entry is written in an agent's settings: the rest of the file, comments included, stays as it was, and a file that can't
+be read is left alone. Claude Code is changed through its own command. An app that is open takes it after you quit and reopen it.
+
+For any other agent, the same page copies one of these with the app's own path:
+
+```sh
+claude mcp add --scope user undertone -- '/Applications/Undertone.app/Contents/MacOS/Undertone' --mcp
+```
+
+```json
+{ "mcpServers": { "undertone": { "command": "/Applications/Undertone.app/Contents/MacOS/Undertone", "args": ["--mcp"] } } }
+```
+
+| Tool | What it does |
+|---|---|
+| `list_notes` | The notes, newest first; by date, person or tag |
+| `search_notes` | Words in titles, people, tags, summaries, what was said and the text on shared screens |
+| `read_note` | A note's summary, transcript and slides, also only the last minutes of a call going on |
+| `open_note` | Shows a note in Undertone's window |
+| `start_note`, `stop_note` | Starts a note, seen and heard as an automatic one, with 5 seconds to stop it; stops only a note it started |
+| `write_summary`, `set_title`, `add_tags` | Writes in a note, also while it is being taken |
+
+No tool deletes a note or changes a transcript. Reading and writing work with the app closed too; showing and starting a note open it.
+It speaks MCP revision 2026-07-28 over stdio, and serves the clients that still open with `initialize` (2025-11-25, 2025-06-18).
+
 ## Your data
 
 Everything stays on your Mac as plain files you can read, move or delete. The only downloads are new versions of the app, the speech model, once
@@ -105,6 +142,7 @@ Everything stays on your Mac as plain files you can read, move or delete. The on
 | Spotlight index of the notes | Kept by macOS on this Mac; `~/Library/Application Support/Undertone/spotlight.json` only lists what is in it |
 | Vocabulary | `~/Library/Application Support/Undertone/vocabulary.txt` |
 | Named voices | `~/Library/Application Support/Undertone/voices.json`: voiceprints, never sound, only of the voices you name |
+| Socket for `--mcp` | `~/Library/Application Support/Undertone/agent.sock`: there while the app runs, usable only by your user |
 | Models | `~/Library/Application Support/FluidAudio/Models` |
 
 ## Performance
@@ -189,6 +227,7 @@ The binary takes a few flags for checking things without the full app:
 
 | Flag | What it does |
 |---|---|
+| `--mcp` | Serves the notes to an AI agent as an MCP server over stdio ([For your AI agents](#for-your-ai-agents)); `UNDERTONE_NOTES` points it at another folder |
 | `--transcribe <audio file>` | Loads the model, prints the text of the file, exits |
 | `--note <audio file>` | Prints the note of that recording, as if the others had said it in a call, with their voices told apart; writes no file |
 | `--voices <audio file> [earlier file]` | Prints the file as a dictation with Tell Voices Apart writes it, and the time it takes; names the voices of the earlier file for that run |
@@ -204,8 +243,8 @@ The binary takes a few flags for checking things without the full app:
 
 | Path | What is in it |
 |---|---|
-| `Sources/UndertoneCore` | Pure logic, tested: the fn gesture, vocabulary, history, level meter, the call apps, the meeting transcript, the cleanup (`Cleanup`, `Polish`, `Fidelity`) |
-| `Sources/Undertone` | The app: `Controller` (the flow), `Engine` (FluidAudio), `Recorder`, `SystemAudio`, `Inserter`, `Hotkey`, `Overlay` (the island), `Onboarding`, `Notetaker`, `CallWatch` (notices a call), `SharedScreen` (the slides of a call), `StatusMenu`, `Polisher` and `Smart` (the on-device model) |
+| `Sources/UndertoneCore` | Pure logic, tested: the fn gesture, vocabulary, history, level meter, the call apps, the meeting transcript, the cleanup (`Cleanup`, `Polish`, `Fidelity`), the MCP server, its tools and the app's socket (`MCP`, `NoteTools`, `Agent`), and the agents it is added to (`Connect`) |
+| `Sources/Undertone` | The app: `Controller` (the flow), `Engine` (FluidAudio), `Recorder`, `SystemAudio`, `Inserter`, `Hotkey`, `Overlay` (the island), `Onboarding`, `Notetaker`, `CallWatch` (notices a call), `SharedScreen` (the slides of a call), `StatusMenu`, `Polisher` and `Smart` (the on-device model), `MCPProcess` (`--mcp`) |
 | `Resources` | `Info.plist` (menu bar only) and the entitlements |
 | `scripts/bundle.sh`, `scripts/dmg.sh` | Build and sign `build/Undertone.app`, then pack it in `Undertone.dmg`; the icon is drawn by the app from its own mark |
 | `docs/index.html` | The website, one file with no build step, served by GitHub Pages |

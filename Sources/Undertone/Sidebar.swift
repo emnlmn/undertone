@@ -284,7 +284,7 @@ private struct SettingsShelf: View {
                 ForEach(SettingsPage.allCases, id: \.self) { page in
                     let on = desk.settings.page == page && !desk.narrow
                     Button { withAnimation(Style.slide) { desk.settings.page = page; desk.listing = false } } label: {
-                        BarLabel(title: page.title) { Image(systemName: page.symbol) }.modifier(BarRow(on: on, lit: lit))
+                        BarLabel(title: page.title) { page.icon }.modifier(BarRow(on: on, lit: lit))
                     }
                     .buttonStyle(Steady())
                     .accessibilityAddTraits(on ? .isSelected : [])

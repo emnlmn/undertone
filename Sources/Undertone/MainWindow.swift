@@ -2,6 +2,12 @@ import AppKit
 import SwiftUI
 import UndertoneCore
 
+extension NSApplication {
+    /// In front of the other apps, for something the owner has just asked for. `activate()` is only a request, which macOS turns down when
+    /// the app in front has not given way: the window then opened behind it.
+    func comeForward() { activate(ignoringOtherApps: true) }
+}
+
 /// Undertone's one window: the notes, the deleted ones and the settings, each a list with its page. It has two sizes, each remembered:
 /// wide from the menu, to read; narrow when a note starts, beside the call, with the list behind a button. It shows itself without
 /// taking the focus from the call; a click makes it the window in front. While it is open Undertone is an app like the others, in the
@@ -83,7 +89,7 @@ final class MainWindow: NSObject, NSWindowDelegate {
     func settle() { present(narrow: false) }
 
     private func front() {
-        NSApp.activate()
+        NSApp.comeForward()
         window?.makeKeyAndOrderFront(nil)
     }
 
@@ -272,12 +278,16 @@ final class MainWindow: NSObject, NSWindowDelegate {
         desk.keeps = false
         func after(_ word: String) -> String? { words.firstIndex(of: word).flatMap { $0 + 1 < words.count ? words[$0 + 1] : nil } }
         window?.setContentSize(words.contains("least") ? Self.least : words.contains("narrow") ? NSSize(width: 460, height: 620) : NSSize(width: 1040, height: 720))
+        // `room <width>`: as on a larger screen.
+        if let width = after("room").flatMap(Double.init) { window?.setContentSize(NSSize(width: width, height: 800)) }
         window?.center()
         if words.contains("light") { window?.appearance = NSAppearance(named: .aqua) }
         if words.contains("dark") { window?.appearance = NSAppearance(named: .darkAqua) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [self] in
             // `front`: over the other apps' windows, without taking the keyboard from them.
             if words.contains("front") { window?.orderFrontRegardless() }
+            // `focus`: as when the owner asks for it.
+            if words.contains("focus") { front() }
             if words.contains("deleted") { desk.go(.deleted) }
             desk.filter = .init(kind: words.contains("conversations") ? .conversations : nil, slides: words.contains("pictures"), person: after("person"), tag: after("tag"))
             desk.details = words.contains("details")

@@ -39,6 +39,24 @@ public struct SavedNote: Sendable, Equatable {
     /// Whole seconds: as the file says, or up to the last words in a file that does not.
     public var duration: Double { self["duration"].flatMap(Double.init) ?? transcript.lastMoment }
 
+    /// The people with a name in it.
+    public var people: [String] { transcript.speakers.compactMap { if case .named(let name) = $0 { name } else { nil } } }
+
+    /// The title is the one every note begins with: a kind and a moment, not a name the owner gave.
+    public static func isDefault(_ title: String, for date: Date) -> Bool {
+        let time = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return title.isEmpty || title.contains(" · ") && title.hasSuffix(String(format: "%02d:%02d", time.hour ?? 0, time.minute ?? 0))
+    }
+
+    /// Whether the owner named it; `begun`: the moment in its file's name, for a file that does not say when it started.
+    public func isNamed(begun date: Date) -> Bool { !Self.isDefault(title, for: started ?? date) }
+
+    /// The name the owner gave it, or the first thing said: a list of dates tells nothing apart.
+    public func heading(begun date: Date) -> String {
+        isNamed(begun: date) ? title
+            : transcript.lines.map(\.plain).joined(separator: " ").prefix(120).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
     /// The keys Undertone writes itself: any other is the owner's.
     public static let ownKeys: Set<String> = ["format", "status", "started", "ended", "duration", "pinned"]
 
@@ -163,7 +181,7 @@ public struct SavedNote: Sendable, Equatable {
     // MARK: The pieces of a file
 
     /// `key: value`, one a line; the lines of a longer value are joined to it.
-    private static func fields(_ lines: ArraySlice<String>) -> [Field] {
+    static func fields(_ lines: ArraySlice<String>) -> [Field] {
         var out: [Field] = []
         for line in lines {
             if let colon = line.firstIndex(of: ":"), let first = line.first, !first.isWhitespace, first != "-", first != "#" {
@@ -183,14 +201,14 @@ public struct SavedNote: Sendable, Equatable {
     }
 
     /// `**Anna** · 3:12`
-    private static func turn(_ line: String) -> (label: String, start: Double)? {
+    static func turn(_ line: String) -> (label: String, start: Double)? {
         guard line.hasPrefix("**"), let end = line.range(of: "** · ", options: .backwards), end.lowerBound > line.index(line.startIndex, offsetBy: 2),
               let start = seconds(line[end.upperBound...]) else { return nil }
         return (String(line[line.index(line.startIndex, offsetBy: 2)..<end.lowerBound]), start)
     }
 
     /// `![Shared screen · 3:12](folder/3-12.avif)`
-    private static func picture(_ line: String) -> (path: String, start: Double)? {
+    static func picture(_ line: String) -> (path: String, start: Double)? {
         guard line.hasPrefix("!["), line.hasSuffix(")"), let middle = line.range(of: "]("),
               let dot = line.range(of: " · ", options: .backwards, range: line.startIndex..<middle.lowerBound),
               let start = seconds(line[dot.upperBound..<middle.lowerBound]) else { return nil }
