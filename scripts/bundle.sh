@@ -5,8 +5,8 @@
 #                   else ad-hoc ("-"). A stable identity keeps the Microphone and Accessibility grants across rebuilds;
 #                   ad-hoc signing makes macOS ask again after every build.
 #   BUNDLE_ID, VERSION, BUILD   what Info.plist says.
-#   AUTO_UPDATE     true in a release: the app looks for updates on its own. Default false: a build made here is not replaced by the
-#                   latest release behind your back; "Check for Updates…" works in both.
+#   AUTO_UPDATE     true: the app updates itself. Default false: Sparkle never starts and nothing in the app mentions updates, so a
+#                   build made here is not replaced by the latest release. release.yml has the switch for the releases.
 #   CONFIG          release (default), or debug: built in seconds after a change, not optimized; for `make dev` only.
 set -euo pipefail
 cd "$(dirname "$0")/.."

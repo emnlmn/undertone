@@ -72,7 +72,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             menu.addItem(Updates.shared.canRestart ? action(title) { Updates.shared.restartNow() } : disabled(title))
         } else if let version = Updates.shared.found {
             menu.addItem(action(String(localized: "Update to Undertone \(version)…")) { Updates.shared.checkNow() })
-        } else {
+        } else if Updates.isOn {
             menu.addItem(action(String(localized: "Check for Updates…")) { Updates.shared.checkNow() })
         }
         menu.addItem(disabled(String(localized: "Version \(Updates.currentVersion)")))

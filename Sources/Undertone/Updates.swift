@@ -5,9 +5,13 @@ import Sparkle
 /// Keeps Undertone up to date, with Sparkle: once a day it reads the feed of the latest GitHub release, downloads a newer version,
 /// verifies its signature and puts it in place. The new version starts when nobody is using the Mac or this app, or when the user
 /// quits, or asks for it in the menu; never over a dictation, a note or a call. Info.plist has the feed, the key and the defaults.
+/// All of it is off, and nothing in the app mentions it, in a build made without `AUTO_UPDATE=true` (scripts/bundle.sh).
 @MainActor
 final class Updates: NSObject {
     static let shared = Updates()
+
+    /// Whether this build updates itself.
+    static let isOn = Bundle.main.object(forInfoDictionaryKey: "SUEnableAutomaticChecks") as? Bool ?? false
 
     /// How long the keyboard and the mouse have been still before the new version starts on its own.
     private static let stillness: TimeInterval = 5 * 60
@@ -36,13 +40,14 @@ final class Updates: NSObject {
     var isAutomatic: Bool {
         get { sparkle.updater.automaticallyChecksForUpdates && sparkle.updater.automaticallyDownloadsUpdates }
         set {
-            // A build made on this Mac does not check on its own (scripts/bundle.sh): turning this on makes it.
+            // There is nothing to download without looking for it.
             if newValue { sparkle.updater.automaticallyChecksForUpdates = true }
             sparkle.updater.automaticallyDownloadsUpdates = newValue
         }
     }
 
     func start(isBusy: @escaping () -> Bool) {
+        guard Self.isOn else { return }
         self.isBusy = isBusy
         sparkle.startUpdater()
     }

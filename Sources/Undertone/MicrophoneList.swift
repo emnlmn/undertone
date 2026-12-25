@@ -179,6 +179,7 @@ private struct MicrophoneRow: View {
             .buttonStyle(Steady())
             .menuIndicator(.hidden)
             .fixedSize()
+            .arrow()
             .opacity(hovering || ringed ? 1 : 0)
             Image(systemName: "line.3.horizontal")
                 .font(.system(size: 13, weight: .semibold))
@@ -200,16 +201,8 @@ private struct MicrophoneRow: View {
         }
         .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Style.light, lineWidth: ringed ? 2 : 0) }
         .contentShape(Rectangle())
-        .onContinuousHover { phase in
-            switch phase {
-            case .active:
-                hovering = true
-                (held ? NSCursor.closedHand : NSCursor.openHand).set()
-            case .ended:
-                hovering = false
-                NSCursor.arrow.set()
-            }
-        }
+        .onHover { hovering = $0 }
+        .hand(closed: held)
         .animation(Style.fade, value: hovering)
         .animation(Style.fade, value: status)
         .focusable()
@@ -281,5 +274,27 @@ private struct MicrophoneRow: View {
         case .lidClosed: String(localized: "Hears nothing with the lid closed")
         case .virtual: String(localized: "Virtual, skipped until you move it")
         }
+    }
+}
+
+private extension View {
+    /// The hand that says this can be dragged, from the moment the pointer is over it. Set by hand, SwiftUI puts the arrow back before
+    /// the click: from macOS 15 it is told which one to show.
+    @ViewBuilder func hand(closed: Bool) -> some View {
+        if #available(macOS 15, *) {
+            pointerStyle(closed ? .grabActive : .grabIdle)
+        } else {
+            onContinuousHover { phase in
+                switch phase {
+                case .active: (closed ? NSCursor.closedHand : NSCursor.openHand).set()
+                case .ended: NSCursor.arrow.set()
+                }
+            }
+        }
+    }
+
+    /// Over a button in a row that is dragged.
+    @ViewBuilder func arrow() -> some View {
+        if #available(macOS 15, *) { pointerStyle(.default) } else { self }
     }
 }

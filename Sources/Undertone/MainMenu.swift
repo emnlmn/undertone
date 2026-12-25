@@ -30,7 +30,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
     private func app() -> NSMenu {
         let menu = NSMenu(title: "Undertone")
         menu.addItem(item(String(localized: "About Undertone")) { Self.about() })
-        menu.addItem(item(String(localized: "Check for Updates…")) { Updates.shared.checkNow() })
+        if Updates.isOn { menu.addItem(item(String(localized: "Check for Updates…")) { Updates.shared.checkNow() }) }
         menu.addItem(.separator())
         menu.addItem(item(String(localized: "Settings…"), ",") { [controller] in controller.showSettings() })
         menu.addItem(.separator())

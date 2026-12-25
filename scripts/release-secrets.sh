@@ -18,7 +18,9 @@ openssl pkcs12 -in "$P12" -passin stdin -nokeys -legacy <<< "$PASSWORD" 2>/dev/n
   openssl pkcs12 -in "$P12" -passin stdin -nokeys <<< "$PASSWORD" 2>/dev/null | grep "Developer ID Application" >/dev/null ||
   { echo "Wrong password, or not a Developer ID Application certificate." >&2; exit 1; }
 xcrun notarytool history --key "$P8" --key-id "$KEY_ID" --issuer "$ISSUER" >/dev/null
-[[ "$("$KEYS" --account undertone -p)" == "$(plutil -extract SUPublicEDKey raw Resources/Info.plist)" ]] ||
+# Info.plist is a template until bundle.sh fills it in, and plutil refuses it: the key is read as text.
+PUBLIC="$(sed -n '/SUPublicEDKey/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' Resources/Info.plist)"
+[[ -n "$PUBLIC" && "$("$KEYS" --account undertone -p)" == "$PUBLIC" ]] ||
   { echo "The Sparkle key in the keychain is not the one of Info.plist." >&2; exit 1; }
 "$KEYS" --account undertone -x "$STAGE/sparkle" >/dev/null
 

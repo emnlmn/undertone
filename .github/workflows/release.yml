@@ -1,7 +1,11 @@
 name: Release
 
-# A tag like v0.2.0 builds Undertone.dmg, signed with the Developer ID, notarized and stapled, and publishes it as a GitHub release
-# with appcast.xml, the feed installed apps update from. RELEASING.md says how; scripts/release-secrets.sh sets the secrets:
+# A tag like v0.2.0 builds Undertone.dmg and publishes it as a GitHub release. AUTO_UPDATE, below, says which kind:
+#
+#   "false"  signed ad-hoc, no secrets needed. macOS asks to confirm the app once, and asks for the permissions again at every
+#            version; so the app does not update itself, and does not mention updates.
+#   "true"   signed with the Developer ID, notarized and stapled, with appcast.xml, the feed installed apps update from. It needs all
+#            of these secrets, which scripts/release-secrets.sh sets (RELEASING.md says how), and stops without one:
 #
 #   DEVELOPER_ID_P12           the "Developer ID Application" certificate and its key, exported as .p12, in base64
 #   DEVELOPER_ID_P12_PASSWORD  the .p12's password
@@ -9,8 +13,6 @@ name: Release
 #   NOTARY_KEY_ID              that key's ID
 #   NOTARY_ISSUER_ID           the issuer ID of the App Store Connect team
 #   SPARKLE_PRIVATE_KEY        the private half of SUPublicEDKey in Info.plist
-#
-# Without one of them there is no release: an app that is not signed the same way each time cannot update itself in peace.
 
 on:
   push:
@@ -30,8 +32,10 @@ jobs:
     timeout-minutes: 45
     env:
       TAG: ${{ github.ref_name }}
+      AUTO_UPDATE: "false"
     steps:
       - name: Secrets
+        if: env.AUTO_UPDATE == 'true'
         env:
           DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
           DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
@@ -58,6 +62,7 @@ jobs:
         run: swift test
 
       - name: Import the Developer ID
+        if: env.AUTO_UPDATE == 'true'
         env:
           P12: ${{ secrets.DEVELOPER_ID_P12 }}
           P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
@@ -80,10 +85,11 @@ jobs:
 
       - name: Bundle
         run: |
-          VERSION="${TAG#v}" AUTO_UPDATE=true scripts/bundle.sh
+          VERSION="${TAG#v}" scripts/bundle.sh
           scripts/dmg.sh
 
       - name: Notarize
+        if: env.AUTO_UPDATE == 'true'
         env:
           NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
@@ -98,6 +104,7 @@ jobs:
 
       # After the stapling, which changes the disk image and so its signature.
       - name: Feed
+        if: env.AUTO_UPDATE == 'true'
         env:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: scripts/appcast.sh
@@ -109,6 +116,15 @@ jobs:
             awk -v v="${TAG#v}" '/^## / { on = ($2 == v); next } on' CHANGELOG.md
             echo
             echo "Open \`Undertone.dmg\` and drag Undertone into Applications. Apple silicon, macOS 14 or later."
+            if [[ "$AUTO_UPDATE" != true ]]; then
+              echo
+              echo "> [!IMPORTANT]"
+              echo "> This build is not notarized yet. After dragging Undertone into Applications, open it once, then"
+              echo "> **System Settings → Privacy & Security → Open Anyway**. Or, in Terminal:"
+              echo "> \`xattr -dr com.apple.quarantine /Applications/Undertone.app\`"
+              echo ">"
+              echo "> Each update asks for the Microphone and Accessibility permissions again."
+            fi
             echo
             echo "SHA-256 of \`Undertone.dmg\`: \`$(shasum -a 256 build/Undertone.dmg | cut -d' ' -f1)\`"
           } > "$RUNNER_TEMP/notes.md"
@@ -119,9 +135,11 @@ jobs:
         run: |
           PRERELEASE=""
           [[ "$TAG" == *-* ]] && PRERELEASE="--prerelease" # v0.2.0-beta.1
-          gh release create "$TAG" build/Undertone.dmg build/appcast.xml \
+          FILES=(build/Undertone.dmg)
+          [[ "$AUTO_UPDATE" == true ]] && FILES+=(build/appcast.xml)
+          gh release create "$TAG" "${FILES[@]}" \
             --verify-tag --title "Undertone ${TAG#v}" --generate-notes --notes-file "$RUNNER_TEMP/notes.md" $PRERELEASE
 
       - name: Clean the keychain
-        if: always()
+        if: always() && env.AUTO_UPDATE == 'true'
         run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true

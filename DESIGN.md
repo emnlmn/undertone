@@ -166,13 +166,17 @@ inside a window has a shadow.
   change is made as it is chosen. Title 28, section 17, row 14 with a `dim` line of 13 where the name is not enough. Every
   section has a name and is held together by space alone: 20 inside it, 44 between two, never boxes or hairlines. A switch
   is 42 × 24: off an outline, on a full `on` track with the knob cut out in `paper`; only the switch takes the click, and
-  the row never lights. Lists and buttons are the welcome's quiet pills, a little lighter under the pointer. Names are changed in place.
+  the row never lights (the agents, below, are the exception). Lists and buttons are the welcome's quiet pills, a little lighter under the pointer. Names are changed in place.
 - **Microphone priority (Settings, Microphones):** one list, best first, connected or not: 56 tall rows 4 apart, 12 round,
   with the place in the list, the symbol of the kind, the name and one line of state. The one in use has the warm light of
-  the chosen page, which slides to whoever takes over. A row is dragged from anywhere on it: it lifts, solid, at 1.02 with the
+  the chosen page, which slides to whoever takes over. A row is dragged from anywhere on it, and the open hand says so as soon as the pointer is there: it lifts, solid, at 1.02 with the
   one soft shadow; the others make room, the trackpad ticks at each place, and the light already shows who would win. Under
   Reduce Motion nothing scales or travels far, only fades. What cannot hear is dim, never red or green. A microphone that
   comes sends one ring out of its symbol.
+- **Agents (Settings, MCP):** one row for each agent on the Mac, 56 tall, 4 apart, 12 round, with its icon, the name, one line of state
+  and a switch: green down the column is who has the notes. The whole row takes the click and lights under the pointer, 12 past
+  the column on each side, so that icons and switches stay in line with the rest of the page. While it changes, a spinner
+  stands where the switch was.
 - **Shortcuts (Settings, Shortcuts):** one row for each action, 64 tall, 4 apart, with its keys at the end, drawn as keys: a flat face
   on its own thickness, 3 deep. This page is the one place, with the welcome's list, where keys are drawn and not only named. They
   are the real ones: pressed on the keyboard, the face goes down and turns `light`. A click lights the row with the warm light,

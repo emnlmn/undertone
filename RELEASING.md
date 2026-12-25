@@ -1,10 +1,15 @@
 # Releasing
 
-A tag `v*` on `main` is all a release takes. [release.yml](.github/workflows/release.yml) builds the app, signs it, has Apple
-notarize it, and publishes two files on GitHub: `Undertone.dmg`, for who installs, and `appcast.xml`, the feed installed apps
-read once a day to update themselves. There is no other server.
+A tag `v*` on `main` is all a release takes. [release.yml](.github/workflows/release.yml) builds the app and publishes
+`Undertone.dmg` on GitHub.
 
-1. Write the version's section in `CHANGELOG.md`: it is also what the update window shows.
+**Automatic updates are off for now**, with one switch: `AUTO_UPDATE` in release.yml. While it is `"false"` the app is signed ad-hoc and
+not notarized, needs no secrets, and says nothing of updates. To turn them on, do [the signing](#once-the-signing) once, then set it to
+`"true"`, and put README.md back in step (Get Undertone, Your data, the roadmap). From that release Apple notarizes the app, and
+`appcast.xml` is published too: the feed installed apps read once a day to update themselves. Who has an earlier version installs that
+one by hand, and gives the permissions a last time.
+
+1. Write the version's section in `CHANGELOG.md`: it is also the release's notes, and what the update window shows.
 2. `git tag v0.7.0 && git push origin main v0.7.0`
 
 A tag with a dash (`v0.7.0-beta.1`) is a pre-release: it can be downloaded, and nobody is updated to it. Versions are compared by

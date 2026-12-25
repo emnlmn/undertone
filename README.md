@@ -132,7 +132,7 @@ It speaks MCP revision 2026-07-28 over stdio, and serves the clients that still 
 
 ## Your data
 
-Everything stays on your Mac as plain files you can read, move or delete. The only downloads are new versions of the app, the speech model, once
+Everything stays on your Mac as plain files you can read, move or delete. The only downloads are the speech model, once
 (about 470 MB), and the voices model (about 190 MB) if you turn on **Settings › Voices**, for dictation or for notes.
 
 | Data | Location |
@@ -159,8 +159,9 @@ Everything stays on your Mac as plain files you can read, move or delete. The on
 Download **Undertone.dmg** from the [latest release](https://github.com/emnlmn/undertone/releases/latest), open it and drag
 Undertone into Applications. It needs a Mac with Apple silicon (M1 or later) and macOS 14 or later.
 
-New versions install themselves when you aren't using your Mac. Prefer to choose? Turn off **Settings › General › Update
-Automatically**.
+> [!NOTE]
+> Undertone is not notarized by Apple yet. The first time you open it, macOS stops it: go to **System Settings › Privacy &
+> Security** and choose **Open Anyway**. After installing a new version, macOS asks for the permissions again.
 
 <p align="center">
   <img src=".github/assets/welcome.gif" width="540" alt="Undertone's welcome: Hold fn and speak, the two permissions, a first dictation, Smart Cleanup turning a correction and a list into clean text, two more shortcuts, while the speech model downloads">
@@ -200,7 +201,7 @@ picker. The menu tells you when it is not.
 - **Smart Cleanup:** Apple's [Foundation Models](https://developer.apple.com/documentation/foundationmodels), with guided
   generation and greedy sampling. The model returns a few fields; tested code in `UndertoneCore` applies them. `--polish-eval`
   runs its test set, in Italian and English.
-- **App:** Swift, AppKit and SwiftUI. No dependencies beyond FluidAudio and [Sparkle](https://sparkle-project.org), for the updates.
+- **App:** Swift, AppKit and SwiftUI. No dependencies beyond FluidAudio and [Sparkle](https://sparkle-project.org), for automatic updates, not turned on yet.
 
 ## Build from source
 
@@ -266,7 +267,7 @@ is posted as the key code of V on an ANSI layout: right on QWERTY, QWERTZ and AZ
 - [ ] A space before the text when the cursor follows a word
 - [x] Text cleanup on device: fillers, corrections, lists
 - [ ] Smart Cleanup without Apple Intelligence, for macOS 14 and 15
-- [x] Notarized builds and automatic updates
+- [ ] Notarized builds and automatic updates
 - [x] A settings window
 - [ ] A shortcut and a model of your choice
 

@@ -206,8 +206,8 @@ final class Seeker {
     private static var settings: [Item] {
         let on: [SettingsPage: [String]] = [
             .general: [String(localized: "Appearance"), String(localized: "Spoken Language"), String(localized: "Vocabulary"), String(localized: "Play Sounds"),
-                       String(localized: "Show Pill When Idle"), String(localized: "Launch at Login"), String(localized: "Update Automatically"),
-                       String(localized: "Welcome")],
+                       String(localized: "Show Pill When Idle"), String(localized: "Launch at Login"), String(localized: "Welcome")]
+                + (Updates.isOn ? [String(localized: "Update Automatically")] : []),
             .microphones: [String(localized: "Priority")],
             .shortcuts: [String(localized: "Keys")],
             .dictation: [String(localized: "Text Preview"), String(localized: "Smart Cleanup"), String(localized: "Offer Notes for Calls"),

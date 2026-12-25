@@ -185,7 +185,9 @@ private struct GeneralPage: View {
                     if on { try? service.register() } else { try? service.unregister() }
                     changed()
                 }
-                Switch(title: "Update Automatically", line: "Installs new versions when you aren’t using your Mac.", on: Updates.shared.isAutomatic) { Updates.shared.isAutomatic = $0; changed() }
+                if Updates.isOn {
+                    Switch(title: "Update Automatically", line: "Installs new versions when you aren’t using your Mac.", on: Updates.shared.isAutomatic) { Updates.shared.isAutomatic = $0; changed() }
+                }
                 Choice(title: "Welcome", line: "Review permissions and basic shortcuts.", button: "Show") { controller.showWelcome() }
             }
         }
@@ -350,7 +352,7 @@ private struct MCPPage: View {
                 if let found = list.found {
                     if found.isEmpty { RowLabel(title: "No Agent Found on This Mac", line: "Set one up by hand, below.") }
                     if found.count > 1 { all }
-                    ForEach(found) { AgentRow(found: $0, list: list) }
+                    VStack(spacing: 4) { ForEach(found) { AgentRow(found: $0, list: list) } }
                 }
             }
             Section("Set Up by Hand", line: "For an agent that isn't above.") {
@@ -385,32 +387,61 @@ private struct MCPPage: View {
     }
 }
 
-/// An agent on this Mac: its icon, whether it has the notes, and the button that gives them or takes them away.
+/// An agent on this Mac: its icon and a switch, on when it has the notes. The whole row takes the click, and lights under the pointer.
 private struct AgentRow: View {
     let found: AgentConnections.Found
     let list: AgentList
 
+    /// How far the light goes past the page's column, where the icon and the switch stay.
+    private static let margin: CGFloat = 12
+
+    @State private var hovering = false
+    @FocusState private var focused: Bool
+    /// The keyboard's place is shown only to who came with the keyboard.
+    @State private var ringed = false
+
     private var name: String { found.agent.name }
     private var connected: Bool { found.state == .connected }
+    private var busy: Bool { list.busy.contains(found.id) }
 
     var body: some View {
         HStack(spacing: 14) {
-            icon.frame(width: 32, height: 32).accessibilityHidden(true)
+            icon.frame(width: 32, height: 32)
             HStack(spacing: 20) {
                 // A name, the same in every language.
                 RowLabel(title: LocalizedStringKey(name), line: line)
-                if list.busy.contains(found.id) {
-                    ProgressView().controlSize(.small).frame(height: 30)
-                } else {
-                    Button { connected ? list.disconnect([found]) : list.connect([found]) } label: {
-                        SmallLabel { Text(connected ? "Disconnect" : "Connect") }
-                    }
-                    .buttonStyle(PillPress())
-                    .accessibilityLabel(connected ? Text("Disconnect \(name)") : Text("Connect \(name)"))
+                ZStack {
+                    if busy { ProgressView().controlSize(.small) } else { SwitchTrack(on: connected) }
                 }
+                .frame(width: 42, height: 24)
             }
         }
-        .frame(minHeight: 34)
+        .padding(.vertical, 8)
+        .frame(minHeight: 56)
+        .padding(.horizontal, Self.margin)
+        .background { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Style.ink.opacity(hovering && !busy ? 0.06 : 0)) }
+        .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Style.light, lineWidth: ringed ? 2 : 0) }
+        .contentShape(Rectangle())
+        .onTapGesture { toggle() }
+        .onHover { hovering = $0 }
+        .animation(Style.fade, value: hovering)
+        .focusable()
+        .focused($focused)
+        .focusEffectDisabled()
+        .onKeyPress(.space) { toggle(); return .handled }
+        .onChange(of: focused) { _, now in ringed = now && NSApp.currentEvent?.type == .keyDown }
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits([.isButton, .isToggle])
+        .accessibilityLabel(Text(verbatim: name))
+        .accessibilityValue(connected ? String(localized: "On") : String(localized: "Off"))
+        .accessibilityHint(line.map { Text($0) } ?? Text(verbatim: ""))
+        .accessibilityAction { toggle() }
+        .padding(.horizontal, -Self.margin)
+    }
+
+    private func toggle() {
+        guard !busy else { return }
+        connected ? list.disconnect([found]) : list.connect([found])
     }
 
     @ViewBuilder private var icon: some View {
