@@ -324,6 +324,9 @@ final class MainWindow: NSObject, NSWindowDelegate {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) { [desk] in if let note = desk.note, let shot = note.transcript.shots.first { desk.delete(shot, from: note) } }
             }
             if words.contains("list") { desk.listing = true }
+            // `audio`: the card that asks for a recording; `held`: with a file over it.
+            if words.contains("audio") { desk.askAudio() }
+            if words.contains("held") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [desk] in desk.dropping = true } }
             if let width = after("wide").flatMap(Double.init) { desk.width = width }
             if words.contains("scrolled") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [self] in window?.contentView.map(scroll) }
@@ -396,7 +399,6 @@ struct WindowView: View {
     let desk: Desk
     let controller: Controller
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var dropping = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -420,18 +422,14 @@ struct WindowView: View {
         .overlay(alignment: .topLeading) { toggle }
         .overlay { if desk.seeking { SeekPanel(desk: desk, seeker: desk.seeker).transition(.opacity) } }
         .overlay {
-            if dropping {
-                Text("Drop an audio file to make a note of it").font(.system(size: 15, weight: .semibold))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity).background(Style.paper.opacity(0.9))
-                    .allowsHitTesting(false).transition(.opacity)
-            }
+            if desk.askingAudio || desk.dropping { AudioCard(desk: desk).transition(.focus(reduceMotion)) }
         }
         .clipped()
         .dropDestination(for: URL.self) { files, _ in
             guard desk.importing == nil, files.count == 1, let file = files.first, file.isFileURL else { return false }
             desk.importAudio(file)
             return true
-        } isTargeted: { on in withAnimation(Style.fade) { dropping = on && desk.importing == nil } }
+        } isTargeted: { on in withAnimation(Style.fade) { desk.dropping = on && desk.importing == nil } }
         .onChange(of: desk.library.entries.map(\.changed)) { desk.followFiles() }
         .onChange(of: desk.deleted.entries.map(\.url)) { desk.followFiles() }
     }
@@ -445,7 +443,8 @@ struct WindowView: View {
             } else if desk.shelf == .deleted {
                 DeletedPage(desk: desk).transition(.opacity)
             } else {
-                Beginning(figure: desk.figure, first: desk.library.ready && desk.library.entries.isEmpty, start: desk.actions.start).transition(.opacity)
+                Beginning(figure: desk.figure, first: desk.library.ready && desk.library.entries.isEmpty, start: desk.actions.start,
+                          audio: desk.importing == nil ? { desk.askAudio() } : nil).transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -552,6 +551,8 @@ private struct Beginning: View {
     let figure: Figure
     let first: Bool
     let start: () -> Void
+    /// Nil while a recording is being read.
+    let audio: (() -> Void)?
     @State private var near = false
 
     var body: some View {
@@ -575,6 +576,7 @@ private struct Beginning: View {
             Text("or **\(Shortcuts.shared.text(.note))** in any app")
                 .font(.system(size: 13)).foregroundStyle(Style.dim)
                 .padding(.top, 12)
+            QuietButton(title: "Note from Audio") { audio?() }.disabled(audio == nil).padding(.top, 20)
         }
         .padding(.horizontal, 32)
         .padding(.top, NotePage.bar)

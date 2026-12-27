@@ -69,6 +69,10 @@ final class Desk {
     /// The Notetaker's note: the one being taken, or the last one, which can go on.
     var own: NoteModel?
     var importing: Import?
+    /// The card that asks for a recording is open.
+    private(set) var askingAudio = false
+    /// A file is held over the window.
+    var dropping = false
     var filter = NoteLibrary.Filter()
     /// Narrow, there is room for the list or for the page.
     var narrow = false
@@ -84,7 +88,7 @@ final class Desk {
     /// The window's own width, which the list leaves enough of to the page.
     var room = 1040.0
     static let usual = 288.0
-    static let slimmest = 232.0
+    static let slimmest = 248.0
     var listWidth: Double { min(max(width, Self.slimmest), max(Self.slimmest, min(420, room - 440))) }
 
     /// The edge of the list dragged to `x`: pushed well past its slimmest it is put away, and pulled out again it comes back.
@@ -214,6 +218,7 @@ final class Desk {
     func seek(_ on: Bool = true) {
         guard on != seeking else { return }
         if on { feed() }
+        if on { askAudio(false) }
         withAnimation(Style.fade) { seeking = on }
         if !on { seeker.reset() }
     }
@@ -291,6 +296,7 @@ final class Desk {
     func back() {
         withAnimation(shapeMotion) {
             if seeking { seek(false) }
+            else if askingAudio { askAudio(false) }
             else if slide != nil { slide = nil }
             else if spot != nil { spot = nil }
             else if sheet { sheet = false }
@@ -330,8 +336,19 @@ final class Desk {
     /// An audio file into a note: the list shows how far it is.
     func importAudio(_ url: URL) {
         guard importing == nil else { return }
+        askAudio(false)
         go(.notes)
         actions.importAudio(url)
+    }
+
+    func askAudio(_ on: Bool = true) {
+        guard on != askingAudio, !on || importing == nil else { return }
+        if on { seek(false) }
+        withAnimation(Style.fade) { askingAudio = on }
+    }
+
+    func chooseAudio() {
+        if let url = AudioImport.choose() { importAudio(url) }
     }
 
     func beginRename() {

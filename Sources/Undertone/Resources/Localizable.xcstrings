@@ -2299,6 +2299,40 @@
         }
       }
     },
+    "Choose a File…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a File…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli un file…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elegir un archivo…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisir un fichier…"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Datei auswählen…"
+          }
+        }
+      }
+    },
     "Claude Code": {
       "localizations": {
         "en": {
@@ -3523,36 +3557,36 @@
         }
       }
     },
-    "Drop an audio file to make a note of it": {
+    "Drop a recording here. Undertone writes it down and tells the voices apart, on this Mac.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Drop an audio file to make a note of it"
+            "value": "Drop a recording here. Undertone writes it down and tells the voices apart, on this Mac."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rilascia un file audio per farne una nota"
+            "value": "Trascina qui una registrazione. Undertone la trascrive e distingue le voci, su questo Mac."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Suelta un archivo de audio para convertirlo en nota"
+            "value": "Arrastra aquí una grabación. Undertone la transcribe y distingue las voces, en este Mac."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Déposez un fichier audio pour en faire une note"
+            "value": "Déposez ici un enregistrement. Undertone le transcrit et distingue les voix, sur ce Mac."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Audiodatei ablegen, um daraus eine Notiz zu machen"
+            "value": "Lege hier eine Aufnahme ab. Undertone schreibt sie auf und unterscheidet die Stimmen, auf diesem Mac."
           }
         }
       }
@@ -4305,6 +4339,40 @@
         }
       }
     },
+    "Let go to make the note": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Let go to make the note"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rilascia per creare la nota"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suelta para crear la nota"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relâchez pour créer la note"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loslassen, um die Notiz zu erstellen"
+          }
+        }
+      }
+    },
     "Light": {
       "localizations": {
         "en": {
@@ -4335,6 +4403,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hell"
+          }
+        }
+      }
+    },
+    "M4A, MP3, WAV and others": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "M4A, MP3, WAV and others"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "M4A, MP3, WAV e altri"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "M4A, MP3, WAV y otros"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "M4A, MP3, WAV et autres"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "M4A, MP3, WAV und andere"
           }
         }
       }
@@ -4777,6 +4879,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Notiz gelöscht"
+          }
+        }
+      }
+    },
+    "Note from Audio": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Note from Audio"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nota da audio"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nota desde audio"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Note à partir d’un audio"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notiz aus Audio"
           }
         }
       }
@@ -13617,6 +13753,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Undertone schreibt auf, was du sagst und was dieser Mac abspielt: einen Anruf, eine Vorlesung, einen Gedanken."
+          }
+        }
+      }
+    },
+    "Undertone writes it down and tells the voices apart, on this Mac.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Undertone writes it down and tells the voices apart, on this Mac."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Undertone la trascrive e distingue le voci, su questo Mac."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Undertone la transcribe y distingue las voces, en este Mac."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Undertone le transcrit et distingue les voix, sur ce Mac."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Undertone schreibt sie auf und unterscheidet die Stimmen, auf diesem Mac."
           }
         }
       }

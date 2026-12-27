@@ -40,6 +40,7 @@ private struct NotesShelf: View {
                 Spacer(minLength: ShelfBar.start)
                 filter
                 SymbolButton(symbol: "magnifyingglass", label: "Search Everywhere", key: "⌘K") { desk.seek() }
+                SymbolButton(symbol: "waveform", label: "Note from Audio") { desk.askAudio() }.disabled(desk.importing != nil)
                 if desk.live == nil {
                     SymbolButton(symbol: "plus", label: "New Note", key: Shortcuts.shared.text(.note), action: desk.actions.start).transition(.opacity)
                 }

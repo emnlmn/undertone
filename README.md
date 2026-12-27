@@ -67,7 +67,7 @@ nobody else in the call sees a note-taker.
 
 Each note is saved as a Markdown file, ready for Obsidian, Notion or your own AI tools.
 
-**From a recording.** Drop an audio file on the window, or choose **File › Import Audio…** (M4A, MP3, WAV and others): it becomes a note like
+**From a recording.** Drop an audio file on the window, or click the waveform beside **+** (M4A, MP3, WAV and others): it becomes a note like
 the others, with the voices told apart. It is read on your Mac, and the file is not copied. The first time, the voices model is downloaded.
 
 **In Spotlight.** Press **⌘Space** and search what was said: the note opens in Undertone. The index is kept by macOS, on your Mac. Turn it off in
