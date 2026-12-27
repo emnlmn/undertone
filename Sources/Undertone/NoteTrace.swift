@@ -9,37 +9,53 @@ struct Trace: View {
     /// The part being read, 0...1: the rest is dimmer. Nil lights it all.
     var lit: ClosedRange<Double>?
     var bar: CGFloat = 2.5
-    /// The voice under the pointer, by its place in the transcript's `speakers`: its part of every bar is lit, the rest dim.
+    /// How many voices can be lit one at a time, by their place in the transcript's `speakers`.
+    var voices = 0
+    /// The one lit: its part of every bar, the rest dim. From one to another the light fades.
     var voice: Int?
 
     var body: some View {
-        Canvas { context, size in
-            guard !slices.isEmpty else { return }
-            let step = size.width / CGFloat(slices.count), base = size.height - 1
-            // One path for each light, not one for each bar: this is drawn again as the page scrolls.
-            var bright = Path(), dim = Path(), dots = Path(), dimDots = Path()
-            for (index, slice) in slices.enumerated() {
-                let x = (CGFloat(index) + 0.5) * step - bar / 2
-                let from = Double(index) / Double(slices.count), to = Double(index + 1) / Double(slices.count)
-                let on = lit.map { to > $0.lowerBound && from < $0.upperBound } ?? true
-                guard slice.speaker != nil else {
-                    let dot = CGRect(x: x + bar / 2 - 1, y: base - 1, width: 2, height: 2)
-                    if on { dots.addEllipse(in: dot) } else { dimDots.addEllipse(in: dot) }
-                    continue
+        ZStack {
+            Canvas { context, size in
+                // One path for each light, not one for each bar: this is drawn again as the page scrolls.
+                var dim = Path(), dots = Path(), dimDots = Path()
+                for (index, slice) in slices.enumerated() {
+                    if slice.speaker != nil {
+                        if voices > 0 || !isLit(index) { add(slice.amount, index, size, to: &dim) }
+                        continue
+                    }
+                    let dot = CGRect(x: (CGFloat(index) + 0.5) * size.width / CGFloat(slices.count) - 1, y: size.height - 2, width: 2, height: 2)
+                    if isLit(index) { dots.addEllipse(in: dot) } else { dimDots.addEllipse(in: dot) }
                 }
-                func add(_ amount: Double, to path: inout Path) {
-                    let height = max(bar, base * amount)
-                    path.addRoundedRect(in: CGRect(x: x, y: size.height - height, width: bar, height: height), cornerSize: CGSize(width: bar / 2, height: bar / 2))
-                }
-                if on && voice == nil { add(slice.amount, to: &bright) } else { add(slice.amount, to: &dim) }
-                if let voice, let part = slice.parts[voice] { add(part, to: &bright) }
+                context.fill(dimDots, with: .color(Style.ink.opacity(0.16)))
+                context.fill(dots, with: .color(Style.ink.opacity(0.32)))
+                context.fill(dim, with: .color(Style.light.opacity(0.34)))
             }
-            context.fill(dimDots, with: .color(Style.ink.opacity(0.16)))
-            context.fill(dots, with: .color(Style.ink.opacity(0.32)))
-            context.fill(dim, with: .color(Style.light.opacity(0.34)))
-            context.fill(bright, with: .color(Style.light.opacity(0.95)))
+            bright { isLit($0) && $1.speaker != nil ? $1.amount : nil }.opacity(voice == nil ? 1 : 0)
+            ForEach(0..<voices, id: \.self) { one in
+                bright { $1.parts[one] }.opacity(voice == one ? 1 : 0)
+            }
         }
+        .animation(.easeInOut(duration: 0.22), value: voice)
         .accessibilityHidden(true)
+    }
+
+    private func isLit(_ index: Int) -> Bool {
+        lit.map { Double(index + 1) / Double(slices.count) > $0.lowerBound && Double(index) / Double(slices.count) < $0.upperBound } ?? true
+    }
+
+    private func bright(_ amount: @escaping (Int, MeetingTranscript.Slice) -> Double?) -> some View {
+        Canvas { context, size in
+            var path = Path()
+            for (index, slice) in slices.enumerated() { if let amount = amount(index, slice) { add(amount, index, size, to: &path) } }
+            context.fill(path, with: .color(Style.light.opacity(0.95)))
+        }
+    }
+
+    private func add(_ amount: Double, _ index: Int, _ size: CGSize, to path: inout Path) {
+        let height = max(bar, (size.height - 1) * amount)
+        path.addRoundedRect(in: CGRect(x: (CGFloat(index) + 0.5) * size.width / CGFloat(slices.count) - bar / 2, y: size.height - height, width: bar, height: height),
+                            cornerSize: CGSize(width: bar / 2, height: bar / 2))
     }
 }
 
@@ -59,6 +75,8 @@ struct TraceBar: View {
     @State private var width: CGFloat = 0
     @State private var shape = Shape()
     @State private var pointer: CGFloat?
+    /// The voice whose words are lit: the one the pointer has stopped on, not each one it crosses.
+    @State private var voice: Int?
     /// A preview's pointer, 0...1: nobody's real one is moved for a picture.
     private static let pretend = CommandLine.arguments.firstIndex(of: "point").flatMap { CommandLine.arguments.count > $0 + 1 ? Double(CommandLine.arguments[$0 + 1]) : nil }
     /// The turn VoiceOver last went to.
@@ -86,12 +104,22 @@ struct TraceBar: View {
         let slices = shape.slices, speakers = shape.speakers, reading = reading.span
         VStack(spacing: 5) {
             Trace(slices: slices, lit: reading.map { $0.lowerBound / duration...max($0.lowerBound, $0.upperBound) / duration },
-                  voice: speakers.count > 1 ? pointer.flatMap { slice(at: $0, slices)?.speaker } : nil)
+                  voices: speakers.count > 1 ? speakers.count : 0, voice: speakers.count > 1 ? voice : nil)
                 .frame(height: height)
             if !transcript.shots.isEmpty { chapters.frame(height: 3).transition(.opacity) }
         }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { self.width = $0; if let at = Self.pretend { pointer = $0 * at } }
             .overlay(alignment: .topLeading) { if let pointer { mark(at: pointer, slices, speakers) } }
+            .task(id: Under(inside: pointer != nil, voice: pointer.flatMap { slice(at: $0, slices)?.speaker })) { [under = pointer.flatMap { slice(at: $0, slices)?.speaker }] in
+                guard pointer != nil else { return voice = nil }
+                // Where nobody speaks, the last one stays lit.
+                guard let under, under != voice else { return }
+                if voice != nil {
+                    try? await Task.sleep(for: .milliseconds(110))
+                    if Task.isCancelled { return }
+                }
+                voice = under
+            }
             .contentShape(Rectangle().inset(by: -6))
             .onContinuousHover { phase in
                 if case .active(let place) = phase {
@@ -123,6 +151,11 @@ struct TraceBar: View {
                     go(next)
                 }
             }
+    }
+
+    private struct Under: Equatable {
+        let inside: Bool
+        let voice: Int?
     }
 
     private func slice(at x: CGFloat, _ slices: [MeetingTranscript.Slice]) -> MeetingTranscript.Slice? {

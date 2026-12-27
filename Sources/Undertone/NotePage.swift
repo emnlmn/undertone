@@ -830,14 +830,17 @@ private struct Places: View, Equatable {
     nonisolated static func == (a: Places, b: Places) -> Bool { a.version == b.version && a.fixed == b.fixed && a.learns == b.learns }
 
     var body: some View {
-        ForEach(rows, id: \.beat.id) { row in
-            Color.clear.frame(height: row.height)
-                .overlay(alignment: .topLeading) {
-                    // Over the name as the text has it: only its line under the pointer is seen.
-                    if !fixed, row.beat.opens, let voice = row.beat.voice, !row.lines.isEmpty {
-                        SpeakerName(speaker: row.beat.speaker, voice: voice, learns: learns, name: name).offset(y: row.name.minY)
+        // Its own stack: compared as one view, the rows are not in the page's, and the space SwiftUI puts between them would push the text down.
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(rows, id: \.beat.id) { row in
+                Color.clear.frame(height: row.height)
+                    .overlay(alignment: .topLeading) {
+                        // Over the name as the text has it: only its line under the pointer is seen.
+                        if !fixed, row.beat.opens, let voice = row.beat.voice, !row.lines.isEmpty {
+                            SpeakerName(speaker: row.beat.speaker, voice: voice, learns: learns, name: name).offset(y: row.name.minY)
+                        }
                     }
-                }
+            }
         }
     }
 }
