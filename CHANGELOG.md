@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.0 · December 27, 2026
+
+- **Notes from audio files.** Drop a recording on the window, or click the document with an arrow beside +. It becomes a note like the others, with the voices told apart, and it is read on your Mac. M4A, MP3, WAV and others.
+- **Several recordings at once.** They are put in the order they were recorded, which you can change. Join them into one note, or make a note of each.
+- **Go on with any note.** Resume records again in a note whenever it was taken, and an audio file can be added at its end. What was there stays as it is.
+- **Undo.** ⌘Z and ⇧⌘Z undo and redo what you did to your notes.
+- The timeline of a note is calmer: the light goes to a voice when the pointer stops on it, and fades from one to the other.
+- Fixed: a long note had an empty space above its first words.
+- Fixed: giving a name to a voice could bring back a note deleted meanwhile.
+
+The first audio file can wait a few minutes at 0%: macOS is preparing the voices model.
+
 ## 0.7.0 · December 25, 2026
 
 - **Your notes for your AI agents.** The MCP page of Settings finds the agents on this Mac (Claude Code, Claude, Codex, Cursor, Devin, Antigravity, OpenCode and others) and connects them with a click, one or all. An agent reads and searches your notes, writes a summary, a title or tags, and starts or stops a note. Undertone sends nothing anywhere; an agent that uses a model in the cloud sends there what it reads.
