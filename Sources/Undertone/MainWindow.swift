@@ -157,6 +157,7 @@ final class MainWindow: NSObject, NSWindowDelegate {
         NSSize(width: max(size.width, Self.least.width), height: max(size.height, Self.least.height))
     }
 
+    func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? { desk.history }
     func windowDidResize(_ notification: Notification) { measure() }
     func windowDidEndLiveResize(_ notification: Notification) { remember() }
     func windowDidMove(_ notification: Notification) { remember() }

@@ -413,7 +413,7 @@ private struct NoticeLine: View {
                 HStack(spacing: 10) {
                     Text("Note deleted").foregroundStyle(Style.dim)
                     Spacer(minLength: 0)
-                    Button("Undo") { desk.putBack(url) }.buttonStyle(Steady()).fontWeight(.semibold)
+                    Button("Undo") { desk.undoDelete(url) }.buttonStyle(Steady()).fontWeight(.semibold)
                 }
                 .task(id: url) {
                     try? await Task.sleep(for: .seconds(8))

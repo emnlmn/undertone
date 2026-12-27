@@ -127,6 +127,8 @@ final class Desk {
     var speaking: HeardVoice?
     var cast: [HeardVoice] = []
     let actions: Actions
+    /// What was done to the notes, for ⌘Z and ⇧⌘Z. The window's own, so what is typed in a field goes in it too.
+    @ObservationIgnored let history = UndoManager()
 
     init(actions: Actions) {
         self.actions = actions
@@ -327,13 +329,15 @@ final class Desk {
         guard !title.isEmpty, title != note.title, !note.removed else { return }
         let before = note.title
         note.title = title
-        change(note, undo: { note.title = before }) { SavedNote.retitled($0, to: title) }
+        guard change(note, undo: { note.title = before }, { SavedNote.retitled($0, to: title) }) else { return }
+        remember(String(localized: "Rename"), of: note) { $0.rename($1, to: before) }
     }
 
     func pin(_ note: NoteModel) {
         note.pinned.toggle()
         let pinned = note.pinned
-        change(note, undo: { note.pinned = !pinned }) { SavedNote.setting("pinned", to: pinned ? "true" : nil, in: $0) }
+        guard change(note, undo: { note.pinned = !pinned }, { SavedNote.setting("pinned", to: pinned ? "true" : nil, in: $0) }) else { return }
+        remember(pinned ? String(localized: "Pin") : String(localized: "Unpin"), of: note) { if $1.pinned == pinned { $0.pin($1) } }
     }
 
     func pin(_ entry: NoteLibrary.Entry) { pin(model(of: entry)) }
@@ -342,15 +346,41 @@ final class Desk {
         [note, own].compactMap(\.self).first { $0.file == entry.url && !$0.removed } ?? NoteModel(entry.note, file: entry.url, date: entry.date)
     }
 
-    /// While it is taken every sentence writes the whole file; after, only what changed in it.
-    private func change(_ note: NoteModel, undo: () -> Void, _ edit: (String) -> String) {
-        if note.recording { actions.save(note); return }
+    // MARK: The way back
+
+    /// Puts the way back from what was just done in the history; done while going back, it is the way forward again.
+    private func remember(_ name: String, _ back: @escaping @MainActor (Desk) -> Void) {
+        history.registerUndo(withTarget: self) { desk in
+            MainActor.assumeIsolated {
+                // It is seen where it happens.
+                if desk.shelf == .settings { desk.go(.notes) }
+                back(desk)
+            }
+        }
+        // Going back and forward it keeps the name it had.
+        if !history.isUndoing, !history.isRedoing { history.setActionName(name) }
+    }
+
+    /// The same for a change in a note, which by then can be on the page, being taken, or only a file.
+    private func remember(_ name: String, of note: NoteModel, _ back: @escaping @MainActor (Desk, NoteModel) -> Void) {
+        remember(name) { desk in
+            if !note.removed, note === desk.note || note === desk.own { return back(desk, note) }
+            guard let file = note.file, let entry = NoteLibrary.entry(at: file, date: note.started) else { return desk.fail(CocoaError(.fileNoSuchFile)) }
+            back(desk, desk.model(of: entry))
+        }
+    }
+
+    /// While it is taken every sentence writes the whole file; after, only what changed in it. False when it could not be written.
+    private func change(_ note: NoteModel, undo: () -> Void, _ edit: (String) -> String) -> Bool {
+        if note.recording { actions.save(note); return true }
         do {
             try note.rewrite(edit)
             library.refresh()
+            return true
         } catch {
             undo()
             fail(error)
+            return false
         }
     }
 
@@ -359,10 +389,22 @@ final class Desk {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, let label = note.transcript.voices.first(where: { $0.voice == voice })?.speaker.label, let file = note.file else { return }
         do {
-            try note.rewrite { SavedNote.relabelled($0, from: label, to: name) }
-            note.read(SavedNote(markdown: try String(contentsOf: file, encoding: .utf8)))
-            library.refresh()
+            let before = try String(contentsOf: file, encoding: .utf8)
+            try replace(before, with: SavedNote.relabelled(before, from: label, to: name), in: note)
         } catch { fail(error) }
+    }
+
+    /// The whole file, for what can't be told back from the result: two voices given one name. Only if nobody changed it since.
+    private func replace(_ before: String, with after: String, in note: NoteModel) throws {
+        guard after != before else { return }
+        var same = false
+        try note.rewrite { same = $0 == before; return same ? after : $0 }
+        guard same else { throw CocoaError(.fileWriteUnknown) }
+        note.read(SavedNote(markdown: after))
+        library.refresh()
+        remember(String(localized: "Rename"), of: note) { desk, note in
+            do { try desk.replace(after, with: before, in: note) } catch { desk.fail(error) }
+        }
     }
 
     /// As the file is: it may have words of the owner's. A note with nothing in it has no file.
@@ -377,6 +419,7 @@ final class Desk {
 
     /// Sentences with other marks in them, by their id: in the note's file, and only there in it.
     func mark(_ texts: [String: String], in note: NoteModel) {
+        let before = Self.sentences(texts.keys, in: note)
         do {
             if note.recording {
                 for (line, text) in texts { note.transcript.reword(line, to: text) }
@@ -394,8 +437,19 @@ final class Desk {
                 if missing { throw CocoaError(.fileReadCorruptFile) }
                 for (line, text) in texts { note.transcript.reword(line, to: text) }
             }
+            if before != texts {
+                remember(String(localized: "Highlight"), of: note) { desk, note in
+                    // The same sentences, as they were left.
+                    guard Self.sentences(texts.keys, in: note) == texts else { return desk.fail(CocoaError(.fileWriteUnknown)) }
+                    desk.mark(before, in: note)
+                }
+            }
         } catch { fail(error) }
         library.refresh()
+    }
+
+    private static func sentences(_ ids: Dictionary<String, String>.Keys, in note: NoteModel) -> [String: String] {
+        Dictionary(note.transcript.lines.filter { ids.contains($0.id) }.map { ($0.id, $0.text) }, uniquingKeysWith: { first, _ in first })
     }
 
     /// The slide asked about: deleted for good, it is the one thing here that has no way back.
@@ -443,9 +497,10 @@ final class Desk {
     /// Into the deleted notes, for 30 days. In the list the next note takes its place, so several can be looked at and let go.
     func delete(_ url: URL) {
         guard live?.file != url else { return }
-        let entries = listed, place = entries.firstIndex { $0.url == url }
+        let entries = listed, place = entries.firstIndex { $0.url == url }, shown = note?.file == url
         do {
             let now = try NoteLibrary.move(url, to: Notes.deleted)
+            remember(String(localized: "Delete Note")) { $0.putBack(now, opening: shown) }
             if let own, own.file == url { own.removed = true; own.canResume = false }
             withAnimation(slideMotion) {
                 if note?.file == url {
@@ -460,13 +515,21 @@ final class Desk {
         deleted.refresh()
     }
 
-    func putBack(_ url: URL) {
+    /// The button beside "Note deleted": the same as ⌘Z, unless something else was done since.
+    func undoDelete(_ url: URL) {
+        if history.canUndo, history.undoActionName == String(localized: "Delete Note") { history.undo() } else { putBack(url) }
+    }
+
+    /// `opening`: it was on the page when it was deleted, and comes back there.
+    func putBack(_ url: URL, opening: Bool = false) {
         do {
             let now = try NoteLibrary.move(url, to: Notes.folder)
+            remember(String(localized: "Put Back")) { $0.delete(now) }
             if let own, own.file == now { own.removed = false }
             withAnimation(slideMotion) {
                 if gone?.file == url { gone = nil }
                 notice = nil
+                if opening, shelf == .notes, let date = NoteFiles.date(ofID: NoteFiles.id(of: now)), let entry = NoteLibrary.entry(at: now, date: date) { put(entry) }
             }
         } catch { fail(error, moving: true) }
         library.refresh()
