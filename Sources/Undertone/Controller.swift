@@ -526,47 +526,70 @@ final class Controller {
 
     // MARK: A recording from a file
 
-    /// Reads an audio file into a note of its own, behind whatever else goes on: a call can be taken meanwhile.
-    private func importAudio(_ url: URL) {
-        guard importing == nil, modelIsReady() else { return }
-        let desk = window.desk, taker = Notetaker(engine: engine)
-        importer = taker
-        log.info("Import started")
-        withAnimation(Style.fade) { desk.importing = .init(name: AudioImport.title(of: url)) }
+    /// Reads each group of recordings into a note of its own, one after the other, behind whatever else goes on: a call can be taken
+    /// meanwhile. One that cannot be read does not stop the others.
+    private func importAudio(_ groups: [[Recording]]) {
+        guard importing == nil, !groups.isEmpty, modelIsReady() else { return }
+        let desk = window.desk
+        log.info("Import started: \(groups.count) notes")
+        func show(_ index: Int) {
+            guard let first = groups[index].first else { return }
+            withAnimation(Style.fade) { desk.importing = .init(name: AudioImport.title(of: first.url), place: index + 1, count: groups.count) }
+        }
+        show(0)
         importing = Task {
             defer {
                 importing = nil
                 withAnimation(Style.fade) { desk.importing = nil }
             }
-            do {
-                await reloadVocabularyIfChanged()
-                let (note, voices) = try await AudioImport.read(url, with: taker) { part in
-                    let part = (part * 100).rounded(.down) / 100
-                    if desk.importing?.part != part { desk.importing?.part = part }
-                }
-                guard let file = note.file else {
-                    overlay.banner(String(localized: "Nothing heard."), for: 4)
+            await reloadVocabularyIfChanged()
+            var notes: [(note: NoteModel, file: URL)] = [], failures: [String] = [], voicesToldApart = true
+            for (index, group) in groups.enumerated() {
+                show(index)
+                let taker = Notetaker(engine: engine)
+                importer = taker
+                do {
+                    let (note, voices) = try await AudioImport.read(group, with: taker) { part in
+                        let part = (part * 100).rounded(.down) / 100
+                        if desk.importing?.part != part { desk.importing?.part = part }
+                    }
+                    voicesToldApart = voicesToldApart && voices
+                    guard let file = note.file else { continue }
+                    notes.append((note, file))
+                    desk.library.refresh()
+                } catch is CancellationError {
+                    // The notes already written stay.
+                    log.info("Import cancelled")
                     return
+                } catch {
+                    log.error("Import failed: \(error.localizedDescription, privacy: .public)")
+                    failures.append(error.localizedDescription)
                 }
-                desk.library.refresh()
-                let words = note.transcript.lines.reduce(0) { $0 + $1.text.split(whereSeparator: \.isWhitespace).count }
-                overlay.banner(
-                    String(localized: "Note saved · \(words) words"),
-                    detail: voices ? nil : String(localized: "The voices could not be told apart: their model did not load."),
-                    action: (String(localized: "Open"), { [weak self] in self?.window.open(note: NoteFiles.id(of: file)) }), for: 8
-                )
-                // A voice is asked about only by who has Tell Voices Apart on.
-                let heard = Voices.enabled ? taker.heardVoices() : []
-                if !heard.isEmpty {
-                    VoiceNames.shared.heard(heard)
-                    askNames(after: 8.5)
-                }
-            } catch is CancellationError {
-                log.info("Import cancelled")
-            } catch {
-                log.error("Import failed: \(error.localizedDescription, privacy: .public)")
-                overlay.banner(String(localized: "The audio could not be imported"), detail: error.localizedDescription, for: 8)
             }
+            imported(notes, failures: failures, voices: voicesToldApart, alone: groups.count == 1)
+        }
+    }
+
+    /// Says how an import ended.
+    private func imported(_ notes: [(note: NoteModel, file: URL)], failures: [String], voices: Bool, alone: Bool) {
+        guard let first = notes.first else {
+            if failures.isEmpty { overlay.banner(String(localized: "Nothing heard."), for: 4) } else {
+                overlay.banner(String(localized: "The audio could not be imported"), detail: failures.joined(separator: " "), for: 8)
+            }
+            return
+        }
+        let words = first.note.transcript.lines.reduce(0) { $0 + $1.text.split(whereSeparator: \.isWhitespace).count }
+        overlay.banner(
+            notes.count == 1 ? String(localized: "Note saved · \(words) words") : String(localized: "\(notes.count) notes saved"),
+            detail: !failures.isEmpty ? failures.joined(separator: " ")
+                : voices ? nil : String(localized: "The voices could not be told apart: their model did not load."),
+            action: (String(localized: "Open"), { [weak self] in self?.window.open(note: NoteFiles.id(of: first.file)) }), for: 8
+        )
+        // A voice is asked about only by who has Tell Voices Apart on, and after one note: of many, whose voice it was would not be clear.
+        let heard = alone && Voices.enabled ? importer?.heardVoices() ?? [] : []
+        if !heard.isEmpty {
+            VoiceNames.shared.heard(heard)
+            askNames(after: 8.5)
         }
     }
 

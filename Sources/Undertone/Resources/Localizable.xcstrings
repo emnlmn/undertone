@@ -411,6 +411,40 @@
         }
       }
     },
+    "%lld notes saved": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld notes saved"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld note salvate"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld notas guardadas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld notes enregistrées"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Notizen gesichert"
+          }
+        }
+      }
+    },
     "%lld of %lld": {
       "localizations": {
         "en": {
@@ -441,6 +475,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld von %lld"
+          }
+        }
+      }
+    },
+    "%lld Recordings": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Recordings"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld registrazioni"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld grabaciones"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld enregistrements"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Aufnahmen"
           }
         }
       }
@@ -867,6 +935,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Noch ein wenig."
+          }
+        }
+      }
+    },
+    "A Note Each": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Note Each"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una nota ciascuna"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una nota cada una"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une note chacun"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je eine Notiz"
           }
         }
       }
@@ -2299,36 +2401,36 @@
         }
       }
     },
-    "Choose a File…": {
+    "Choose Files…": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose a File…"
+            "value": "Choose Files…"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scegli un file…"
+            "value": "Scegli i file…"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Elegir un archivo…"
+            "value": "Elegir archivos…"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choisir un fichier…"
+            "value": "Choisir des fichiers…"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Datei auswählen…"
+            "value": "Dateien auswählen…"
           }
         }
       }
@@ -3557,36 +3659,36 @@
         }
       }
     },
-    "Drop a recording here. Undertone writes it down and tells the voices apart, on this Mac.": {
+    "Drop one or more recordings here. Undertone writes them down and tells the voices apart, on this Mac.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Drop a recording here. Undertone writes it down and tells the voices apart, on this Mac."
+            "value": "Drop one or more recordings here. Undertone writes them down and tells the voices apart, on this Mac."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Trascina qui una registrazione. Undertone la trascrive e distingue le voci, su questo Mac."
+            "value": "Trascina qui una o più registrazioni. Undertone le trascrive e distingue le voci, su questo Mac."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Arrastra aquí una grabación. Undertone la transcribe y distingue las voces, en este Mac."
+            "value": "Arrastra aquí una o más grabaciones. Undertone las transcribe y distingue las voces, en este Mac."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Déposez ici un enregistrement. Undertone le transcrit et distingue les voix, sur ce Mac."
+            "value": "Déposez ici un ou plusieurs enregistrements. Undertone les transcrit et distingue les voix, sur ce Mac."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lege hier eine Aufnahme ab. Undertone schreibt sie auf und unterscheidet die Stimmen, auf diesem Mac."
+            "value": "Lege hier eine oder mehrere Aufnahmen ab. Undertone schreibt sie auf und unterscheidet die Stimmen, auf diesem Mac."
           }
         }
       }
@@ -4101,6 +4203,40 @@
         }
       }
     },
+    "In the order they were recorded. One note joins them, as pieces of the same conversation.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In the order they were recorded. One note joins them, as pieces of the same conversation."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In ordine di registrazione. Una nota sola le unisce, come parti della stessa conversazione."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En el orden en que se grabaron. Una sola nota las une, como partes de la misma conversación."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dans l’ordre d’enregistrement. Une seule note les réunit, comme les parties d’une même conversation."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In der Reihenfolge der Aufnahme. Eine einzige Notiz verbindet sie, als Teile desselben Gesprächs."
+          }
+        }
+      }
+    },
     "In the Words": {
       "localizations": {
         "en": {
@@ -4335,6 +4471,74 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tastaturkurzbefehle"
+          }
+        }
+      }
+    },
+    "Leave Out": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave Out"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escludi"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Excluir"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exclure"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weglassen"
+          }
+        }
+      }
+    },
+    "Let go to add them": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Let go to add them"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rilascia per aggiungere"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suelta para añadir"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relâchez pour ajouter"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loslassen, um sie hinzuzufügen"
           }
         }
       }
@@ -5117,6 +5321,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Auf Folien"
+          }
+        }
+      }
+    },
+    "One Note": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One Note"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una nota sola"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una sola nota"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une seule note"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Notiz"
           }
         }
       }
@@ -13757,36 +13995,36 @@
         }
       }
     },
-    "Undertone writes it down and tells the voices apart, on this Mac.": {
+    "Undertone writes them down and tells the voices apart, on this Mac.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Undertone writes it down and tells the voices apart, on this Mac."
+            "value": "Undertone writes them down and tells the voices apart, on this Mac."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Undertone la trascrive e distingue le voci, su questo Mac."
+            "value": "Undertone trascrive e distingue le voci, su questo Mac."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Undertone la transcribe y distingue las voces, en este Mac."
+            "value": "Undertone transcribe y distingue las voces, en este Mac."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Undertone le transcrit et distingue les voix, sur ce Mac."
+            "value": "Undertone transcrit et distingue les voix, sur ce Mac."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Undertone schreibt sie auf und unterscheidet die Stimmen, auf diesem Mac."
+            "value": "Undertone schreibt mit und unterscheidet die Stimmen, auf diesem Mac."
           }
         }
       }

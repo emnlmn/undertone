@@ -8,34 +8,52 @@ import UniformTypeIdentifiers
 /// and the moment it was recorded as the start. The sound itself is not kept.
 @MainActor
 enum AudioImport {
-    /// The note, with no file when nothing was said in it, and whether its voices were told apart. Cancelled, it throws and nothing is written.
-    static func read(_ url: URL, with taker: Notetaker, progress: (Double) -> Void) async throws -> (note: NoteModel, voices: Bool) {
-        let samples: [Float]
-        do { samples = try await Task.detached { try AudioConverter().resampleAudioFile(url) }.value } catch {
-            // Core Audio's own words are a number.
-            throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: url.path])
+    /// The note, with no file when nothing was said in it, and whether its voices were told apart. Several files are one recording in
+    /// pieces: one after the other in the order given, so a voice is the same voice in all of them. Cancelled, it throws and nothing is written.
+    static func read(_ files: [Recording], with taker: Notetaker, progress: (Double) -> Void) async throws -> (note: NoteModel, voices: Bool) {
+        guard let first = files.first else { throw CocoaError(.fileNoSuchFile) }
+        var samples: [Float] = []
+        for file in files {
+            // A second of silence: the last sentence of a piece does not run into the next.
+            if !samples.isEmpty { samples += [Float](repeating: 0, count: Int(Engine.sampleRate)) }
+            samples += try await sound(of: file.url)
+            try Task.checkCancellation()
         }
-        try Task.checkCancellation()
-        let started = free(await recorded(url) ?? Date())
+        let started = free(files.compactMap(\.date).min() ?? Date())
         let voices = await Voices.shared.borrow()
         let note = await taker.replay(samples, started: started, progress: progress)
         await Voices.shared.giveBack(taker.id)
         try Task.checkCancellation()
-        taker.keep(titled: title(of: url))
+        taker.keep(titled: title(of: first.url))
         if note.file == nil, !note.transcript.isEmpty { throw CocoaError(.fileWriteUnknown) }
         return (note, voices)
+    }
+
+    private static func sound(of url: URL) async throws -> [Float] {
+        do { return try await Task.detached { try AudioConverter().resampleAudioFile(url) }.value } catch {
+            // Core Audio's own words are a number.
+            throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: url.path])
+        }
+    }
+
+    /// The files with the moment each was recorded, in that order.
+    static func inOrder(_ urls: [URL]) async -> [Recording] {
+        var found: [Recording] = []
+        for url in urls { found.append(Recording(url: url, date: await recorded(url))) }
+        return Recording.inOrder(found)
     }
 
     static func title(of url: URL) -> String {
         url.deletingPathExtension().lastPathComponent.split(whereSeparator: \.isNewline).joined(separator: " ")
     }
 
-    /// The file to import, asked to the owner.
-    static func choose() -> URL? {
+    /// The files to import, asked to the owner.
+    static func choose() -> [URL] {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.audio]
+        panel.allowsMultipleSelection = true
         panel.prompt = String(localized: "Import")
-        return panel.runModal() == .OK ? panel.url : nil
+        return panel.runModal() == .OK ? panel.urls : []
     }
 
     /// When it was recorded: as the recording itself says, or else its file. Some encoders write a date of zero.

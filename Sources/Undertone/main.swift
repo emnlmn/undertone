@@ -6,16 +6,19 @@ import Foundation
 // `Undertone --mcp`: an MCP server over stdio for the agent the owner connects (MCPProcess). First of all: nothing else is to start.
 if CommandLine.arguments.contains("--mcp") { MCPProcess.run() }
 
-// `Undertone --import <audio file>`: what Import Audio does, with no window: the note is written, in the folder UNDERTONE_NOTES says when it
+// `Undertone --import <audio file>... [--join]`: what Import Audio does, with no window: the note is written, in the folder UNDERTONE_NOTES says when it
 // is set, and its path printed. For development and checks.
 if let flag = CommandLine.arguments.firstIndex(of: "--import"), CommandLine.arguments.count > flag + 1 {
-    let url = URL(fileURLWithPath: CommandLine.arguments[flag + 1])
+    let urls = CommandLine.arguments[(flag + 1)...].prefix { !$0.hasPrefix("--") }.map { URL(fileURLWithPath: $0) }
     Task {
         do {
             let engine = Engine()
             try await engine.load(vocabulary: Paths.readVocabulary().terms) { _ in }
-            let (note, voices) = try await AudioImport.read(url, with: Notetaker(engine: engine)) { _ in }
-            print(note.file?.path ?? "nothing heard", voices ? "" : "(voices not told apart)")
+            let files = await AudioImport.inOrder(urls)
+            for piece in CommandLine.arguments.contains("--join") ? [files] : files.map({ [$0] }) {
+                let (note, voices) = try await AudioImport.read(piece, with: Notetaker(engine: engine)) { _ in }
+                print(note.file?.path ?? "nothing heard", voices ? "" : "(voices not told apart)")
+            }
             exit(0)
         } catch {
             FileHandle.standardError.write("\(error)\n".data(using: .utf8)!)

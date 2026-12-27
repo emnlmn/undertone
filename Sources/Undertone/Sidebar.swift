@@ -40,7 +40,7 @@ private struct NotesShelf: View {
                 Spacer(minLength: ShelfBar.start)
                 filter
                 SymbolButton(symbol: "magnifyingglass", label: "Search Everywhere", key: "⌘K") { desk.seek() }
-                SymbolButton(symbol: "waveform", label: "Note from Audio") { desk.askAudio() }.disabled(desk.importing != nil)
+                SymbolButton(symbol: "arrow.down.doc", label: "Note from Audio") { desk.askAudio() }.disabled(desk.importing != nil)
                 if desk.live == nil {
                     SymbolButton(symbol: "plus", label: "New Note", key: Shortcuts.shared.text(.note), action: desk.actions.start).transition(.opacity)
                 }
@@ -92,8 +92,8 @@ private struct NotesShelf: View {
     /// The recording being read from a file, until it is a note in the list.
     private func importing(_ file: Desk.Import) -> some View {
         HStack(spacing: 4) {
-            BarLabel(title: file.name, end: file.part.formatted(.percent.precision(.fractionLength(0)))) {
-                Image(systemName: "waveform")
+            BarLabel(title: file.name, end: (file.count > 1 ? "\(file.place)/\(file.count) · " : "") + file.part.formatted(.percent.precision(.fractionLength(0)))) {
+                Image(systemName: "arrow.down.doc")
             }
             .accessibilityElement(children: .combine)
             SymbolButton(symbol: "xmark", label: "Cancel the import", small: true, action: desk.actions.cancelImport)

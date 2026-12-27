@@ -42,13 +42,17 @@ final class Desk {
         /// The note as it is, written to its file.
         var save: (NoteModel) -> Void
         var dictations: () -> [Dictation]
-        var importAudio: (URL) -> Void
+        /// Each group of recordings into a note of its own.
+        var importAudio: ([[Recording]]) -> Void
         var cancelImport: () -> Void
     }
 
     /// A recording being read from a file, and how much of it has been.
     struct Import: Equatable {
         var name: String
+        /// Which note this is, of how many.
+        var place = 1
+        var count = 1
         var part = 0.0
     }
 
@@ -71,6 +75,8 @@ final class Desk {
     var importing: Import?
     /// The card that asks for a recording is open.
     private(set) var askingAudio = false
+    /// The recordings it holds, when there are several: the owner says whether they are one note or many.
+    var recordings: [Recording] = []
     /// A file is held over the window.
     var dropping = false
     var filter = NoteLibrary.Filter()
@@ -333,22 +339,39 @@ final class Desk {
         actions.resume(note)
     }
 
-    /// An audio file into a note: the list shows how far it is.
-    func importAudio(_ url: URL) {
+    /// Audio files into notes. One is read at once; several are shown first, in the order they were recorded.
+    func offerAudio(_ urls: [URL]) {
+        Task {
+            let found = await AudioImport.inOrder(recordings.map(\.url) + urls)
+            // Added to an order the owner has made: theirs stays, the new ones follow.
+            let all = recordings + found.filter { file in !recordings.contains { $0.id == file.id } }
+            guard importing == nil, !all.isEmpty else { return }
+            guard all.count > 1 else { return importAudio([all]) }
+            askAudio()
+            withAnimation(Style.fade) { recordings = all }
+        }
+    }
+
+    /// Each group into a note: the list shows how far it is.
+    func importAudio(_ groups: [[Recording]]) {
         guard importing == nil else { return }
         askAudio(false)
         go(.notes)
-        actions.importAudio(url)
+        actions.importAudio(groups)
     }
 
     func askAudio(_ on: Bool = true) {
         guard on != askingAudio, !on || importing == nil else { return }
         if on { seek(false) }
-        withAnimation(Style.fade) { askingAudio = on }
+        withAnimation(Style.fade) {
+            askingAudio = on
+            recordings = []
+        }
     }
 
     func chooseAudio() {
-        if let url = AudioImport.choose() { importAudio(url) }
+        let urls = AudioImport.choose()
+        if !urls.isEmpty { offerAudio(urls) }
     }
 
     func beginRename() {

@@ -140,9 +140,10 @@ inside a window has a shadow.
   the page it is never about them.
 - **The row at the top, over the page:** it is about what is on the page, and changes with it: the note's own actions; or the picture's, and nothing of the
   note. Once the words have gone up, the note's name comes into it. A note being taken always shows its time and the way to end it, whatever is open.
-- **Note from Audio:** the waveform beside New Note opens a card in the middle of the window: `paper` with a hairline, no shadow, the page
+- **Note from Audio:** the document with an arrow beside New Note opens a card in the middle of the window: `paper` with a hairline, no shadow, the page
   at a quarter of its strength behind it. The calm sphere, a sentence, one answer. A file held over the window opens the same card, or finds
   it open: the sphere lights up and bounces once, and nothing moves under the pointer. In a low window the sphere gives way to the words.
+  Several recordings take the sphere's place as a list in the order they were made, with two answers: one note, or a note each.
 - **The search over everything (⌘K):** a panel under the row at the top, `raised` with a hairline and no shadow, over the page at a quarter of its
   strength. One field; under it what was found by kind, five of each and two from any one note, with the words found in semibold. The light
   goes up and down with the arrows. A result opens the note at that moment, with its words marked; a dictation is copied. Empty, it has the

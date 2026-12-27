@@ -326,6 +326,8 @@ final class MainWindow: NSObject, NSWindowDelegate {
             if words.contains("list") { desk.listing = true }
             // `audio`: the card that asks for a recording; `held`: with a file over it.
             if words.contains("audio") { desk.askAudio() }
+            // `files a,b`: with these recordings in it.
+            if let files = after("files") { desk.offerAudio(files.split(separator: ",").map { URL(fileURLWithPath: String($0)) }) }
             if words.contains("held") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [desk] in desk.dropping = true } }
             if let width = after("wide").flatMap(Double.init) { desk.width = width }
             if words.contains("scrolled") {
@@ -426,8 +428,8 @@ struct WindowView: View {
         }
         .clipped()
         .dropDestination(for: URL.self) { files, _ in
-            guard desk.importing == nil, files.count == 1, let file = files.first, file.isFileURL else { return false }
-            desk.importAudio(file)
+            guard desk.importing == nil, !files.isEmpty, files.allSatisfy(\.isFileURL) else { return false }
+            desk.offerAudio(files)
             return true
         } isTargeted: { on in withAnimation(Style.fade) { desk.dropping = on && desk.importing == nil } }
         .onChange(of: desk.library.entries.map(\.changed)) { desk.followFiles() }
