@@ -187,16 +187,21 @@ struct NotePage: View {
             } else {
                 if beneath { name.padding(.leading, max(0, margin - lead)) }
                 Spacer(minLength: 8)
-                if note.canResume {
+                if desk.canGoOn(note) {
                     Button { desk.resume(note) } label: {
                         SmallLabel {
                             Circle().fill(Style.record).frame(width: 8, height: 8)
-                            Text("Resume")
+                            if width >= 440 { Text("Resume") }
                         }
                     }
+                    .accessibilityLabel("Resume")
                     .buttonStyle(PillPress())
                     .help("Go on recording in this note")
                     .padding(.trailing, 4)
+                    // A slim window has no room for it: the Note menu has it too.
+                    if width >= 440 {
+                        SymbolButton(symbol: "arrow.down.doc", label: "Add Audio to the Note…") { desk.askAudio(into: note) }.disabled(desk.importing != nil)
+                    }
                 }
                 pages
                 if let file = note.file {

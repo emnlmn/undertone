@@ -30,7 +30,7 @@ public struct MeetingTranscript: Sendable, Equatable {
     }
 
     /// Who a turn is by, as the note writes it.
-    public enum Speaker: Sendable, Equatable {
+    public enum Speaker: Sendable, Hashable {
         /// The microphone, with one voice on it or not told apart.
         case me
         /// The others, not told apart; or the only one of them.
@@ -85,6 +85,8 @@ public struct MeetingTranscript: Sendable, Equatable {
     private var heard: [Channel: [Int]] = [:]
     /// The number each voice is written with: it keeps it, whatever is found out later. A side has them from its second voice.
     private var numbers: [Int: Int] = [:]
+    /// The voices a file has by name: they need no number, and leave none out.
+    private var named: Set<Int> = []
 
     public init() {}
 
@@ -102,13 +104,18 @@ public struct MeetingTranscript: Sendable, Equatable {
                 if known[turn.label] == nil {
                     known[turn.label] = voice
                     heard[.them, default: []].append(voice)
-                    if turn.label.hasPrefix("Voice "), let number = Int(turn.label.dropFirst(6)) { numbers[voice] = number } else { names[voice] = turn.label }
+                    if turn.label.hasPrefix("Voice "), let number = Int(turn.label.dropFirst(6)) { numbers[voice] = number } else {
+                        names[voice] = turn.label
+                        named.insert(voice)
+                    }
                 }
                 line.voice = voice
             }
             insert(line)
         }
     }
+
+    mutating func keepFinal() { lines.removeAll { !$0.final } }
 
     public var isEmpty: Bool { !lines.contains { $0.final } }
 
@@ -139,7 +146,7 @@ public struct MeetingTranscript: Sendable, Equatable {
         guard let index = index(channel, segment), lines[index].final else { return }
         for piece in pieces where !heard[channel, default: []].contains(piece.voice) { heard[channel, default: []].append(piece.voice) }
         let side = heard[channel, default: []]
-        if side.count > 1 { for voice in side where numbers[voice] == nil { numbers[voice] = numbers.count + 1 } }
+        if side.count > 1 { for voice in side where numbers[voice] == nil && !named.contains(voice) { numbers[voice] = (numbers.values.max() ?? 0) + 1 } }
         let whole = lines.filter { $0.channel == channel && $0.segment == segment }
         if pieces.count <= 1, whole.count == 1 {
             lines[index].voice = pieces.first?.voice
@@ -314,8 +321,12 @@ public struct MeetingTranscript: Sendable, Equatable {
         public var voices: Bool
         /// Kept above the others in the list. Written only when it is.
         public var pinned: Bool
+        /// Seconds recorded, when they are not all of those from its start to its end: a note taken up again another time.
+        public var duration: Double?
 
-        public init(started: Date, ended: Date?, timeZone: TimeZone = .current, voices: Bool = false, pinned: Bool = false) {
+        public init(started: Date, ended: Date?, timeZone: TimeZone = .current, voices: Bool = false, pinned: Bool = false,
+                    duration: Double? = nil) {
+            self.duration = duration
             self.voices = voices
             self.pinned = pinned
             self.started = started
@@ -337,7 +348,7 @@ public struct MeetingTranscript: Sendable, Equatable {
             out += "started: \(f.string(from: started))\n"
             if let ended {
                 out += "ended: \(f.string(from: ended))\n"
-                out += "duration: \(max(0, Int(ended.timeIntervalSince(started).rounded())))\n"
+                out += "duration: \(max(0, Int((duration ?? ended.timeIntervalSince(started)).rounded())))\n"
             }
             if pinned { out += "pinned: true\n" }
             return out + "---\n"

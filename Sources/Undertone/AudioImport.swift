@@ -10,7 +10,8 @@ import UniformTypeIdentifiers
 enum AudioImport {
     /// The note, with no file when nothing was said in it, and whether its voices were told apart. Several files are one recording in
     /// pieces: one after the other in the order given, so a voice is the same voice in all of them. Cancelled, it throws and nothing is written.
-    static func read(_ files: [Recording], with taker: Notetaker, progress: (Double) -> Void) async throws -> (note: NoteModel, voices: Bool) {
+    /// With `into`, what is said goes on at the end of that note instead.
+    static func read(_ files: [Recording], into note: URL? = nil, with taker: Notetaker, progress: (Double) -> Void) async throws -> (note: NoteModel, voices: Bool) {
         guard let first = files.first else { throw CocoaError(.fileNoSuchFile) }
         var samples: [Float] = []
         for file in files {
@@ -21,12 +22,21 @@ enum AudioImport {
         }
         let started = free(files.compactMap(\.date).min() ?? Date())
         let voices = await Voices.shared.borrow()
-        let note = await taker.replay(samples, started: started, progress: progress)
+        let heard = await taker.replay(samples, started: started, progress: progress)
         await Voices.shared.giveBack(taker.id)
         try Task.checkCancellation()
+        if let note {
+            guard !heard.transcript.isEmpty else { return (heard, voices) }
+            // Read now, not before: the owner may have written in it meanwhile.
+            let before = try String(contentsOf: note, encoding: .utf8)
+            let after = SavedNote.continuing(before, with: heard.transcript, lasting: Double(samples.count) / Engine.sampleRate)
+            try after.write(to: note, atomically: true, encoding: .utf8)
+            heard.file = note
+            return (heard, voices)
+        }
         taker.keep(titled: title(of: first.url))
-        if note.file == nil, !note.transcript.isEmpty { throw CocoaError(.fileWriteUnknown) }
-        return (note, voices)
+        if heard.file == nil, !heard.transcript.isEmpty { throw CocoaError(.fileWriteUnknown) }
+        return (heard, voices)
     }
 
     private static func sound(of url: URL) async throws -> [Float] {

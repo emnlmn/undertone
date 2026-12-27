@@ -55,7 +55,7 @@ final class Controller {
         name: { [weak self] voice, name, note in self?.notetaker.name(voice, name, in: note) },
         save: { [weak self] note in self?.notetaker.save(note) },
         dictations: { [weak self] in self?.history.entries ?? [] },
-        importAudio: { [weak self] in self?.importAudio($0) },
+        importAudio: { [weak self] in self?.importAudio($0, into: $1) },
         cancelImport: { [weak self] in self?.importing?.cancel() }
     ))
     /// The recording being read from a file, one at a time.
@@ -528,13 +528,13 @@ final class Controller {
 
     /// Reads each group of recordings into a note of its own, one after the other, behind whatever else goes on: a call can be taken
     /// meanwhile. One that cannot be read does not stop the others.
-    private func importAudio(_ groups: [[Recording]]) {
+    private func importAudio(_ groups: [[Recording]], into target: NoteModel?) {
         guard importing == nil, !groups.isEmpty, modelIsReady() else { return }
         let desk = window.desk
         log.info("Import started: \(groups.count) notes")
         func show(_ index: Int) {
             guard let first = groups[index].first else { return }
-            withAnimation(Style.fade) { desk.importing = .init(name: AudioImport.title(of: first.url), place: index + 1, count: groups.count) }
+            withAnimation(Style.fade) { desk.importing = .init(name: AudioImport.title(of: first.url), place: index + 1, count: groups.count, into: target?.file) }
         }
         show(0)
         importing = Task {
@@ -549,7 +549,7 @@ final class Controller {
                 let taker = Notetaker(engine: engine)
                 importer = taker
                 do {
-                    let (note, voices) = try await AudioImport.read(group, with: taker) { part in
+                    let (note, voices) = try await AudioImport.read(group, into: target?.file, with: taker) { part in
                         let part = (part * 100).rounded(.down) / 100
                         if desk.importing?.part != part { desk.importing?.part = part }
                     }
@@ -557,6 +557,8 @@ final class Controller {
                     guard let file = note.file else { continue }
                     notes.append((note, file))
                     desk.library.refresh()
+                    // On the page now; the Notetaker's own last note is from here on one read from its file.
+                    if let target, let text = try? String(contentsOf: file, encoding: .utf8) { target.read(SavedNote(markdown: text)) }
                 } catch is CancellationError {
                     // The notes already written stay.
                     log.info("Import cancelled")
@@ -566,12 +568,12 @@ final class Controller {
                     failures.append(error.localizedDescription)
                 }
             }
-            imported(notes, failures: failures, voices: voicesToldApart, alone: groups.count == 1)
+            imported(notes, failures: failures, voices: voicesToldApart, alone: groups.count == 1 && target == nil, added: target != nil)
         }
     }
 
     /// Says how an import ended.
-    private func imported(_ notes: [(note: NoteModel, file: URL)], failures: [String], voices: Bool, alone: Bool) {
+    private func imported(_ notes: [(note: NoteModel, file: URL)], failures: [String], voices: Bool, alone: Bool, added: Bool) {
         guard let first = notes.first else {
             if failures.isEmpty { overlay.banner(String(localized: "Nothing heard."), for: 4) } else {
                 overlay.banner(String(localized: "The audio could not be imported"), detail: failures.joined(separator: " "), for: 8)
@@ -580,7 +582,8 @@ final class Controller {
         }
         let words = first.note.transcript.lines.reduce(0) { $0 + $1.text.split(whereSeparator: \.isWhitespace).count }
         overlay.banner(
-            notes.count == 1 ? String(localized: "Note saved · \(words) words") : String(localized: "\(notes.count) notes saved"),
+            added ? String(localized: "Added to the note · \(words) words")
+                : notes.count == 1 ? String(localized: "Note saved · \(words) words") : String(localized: "\(notes.count) notes saved"),
             detail: !failures.isEmpty ? failures.joined(separator: " ")
                 : voices ? nil : String(localized: "The voices could not be told apart: their model did not load."),
             action: (String(localized: "Open"), { [weak self] in self?.window.open(note: NoteFiles.id(of: first.file)) }), for: 8
@@ -837,7 +840,6 @@ final class Controller {
             }
             if CommandLine.arguments.contains("ended") {
                 note.ended = Date()
-                note.canResume = true
                 note.slides = nil
             }
             window.show(note)

@@ -71,6 +71,9 @@ Each note is saved as a Markdown file, ready for Obsidian, Notion or your own AI
 the others, with the voices told apart. Several at once are put in the order they were recorded, and can be joined into one note. They are
 read on your Mac, and the files are not copied. The first time, the voices model is downloaded.
 
+**Going on with a note.** **Resume** records again in any note, whenever it was taken. The document with an arrow beside it adds a recording from
+a file at the end of the note. What was there stays as it is.
+
 **In Spotlight.** Press **⌘Space** and search what was said: the note opens in Undertone. The index is kept by macOS, on your Mac. Turn it off in
 **Settings › Dictation and Notes › Show Notes in Spotlight**.
 

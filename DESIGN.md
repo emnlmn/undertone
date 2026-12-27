@@ -144,6 +144,7 @@ inside a window has a shadow.
   at a quarter of its strength behind it. The calm sphere, a sentence, one answer. A file held over the window opens the same card, or finds
   it open: the sphere lights up and bounces once, and nothing moves under the pointer. In a low window the sphere gives way to the words.
   Several recordings take the sphere's place as a list in the order they were made, with two answers: one note, or a note each.
+  From a note's own row the same card adds to that note, and says its name.
 - **The search over everything (⌘K):** a panel under the row at the top, `raised` with a hairline and no shadow, over the page at a quarter of its
   strength. One field; under it what was found by kind, five of each and two from any one note, with the words found in semibold. The light
   goes up and down with the arrows. A result opens the note at that moment, with its words marked; a dictation is copied. Empty, it has the

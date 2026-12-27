@@ -32,8 +32,10 @@ final class NoteModel {
     var slides: Bool?
 
     var recording: Bool { ended == nil }
-    /// Ended, kept, and still the Notetaker's last note: it can go on.
-    var canResume = false
+    /// Seconds between its start and now, or its end, in which nothing was recorded: it was taken up again later.
+    private(set) var paused = 0.0
+    /// The moment its times are counted from.
+    var clock: Date { started.addingTimeInterval(paused) }
 
     /// The file it was read from, for a note taken before; nil for the Notetaker's own.
     var saved: SavedNote?
@@ -65,7 +67,7 @@ final class NoteModel {
     }
 
     /// Seconds from its start to its end, or to now.
-    func duration(at now: Date = Date()) -> Double { saved?.duration ?? max(0, (ended ?? now).timeIntervalSince(started)) }
+    func duration(at now: Date = Date()) -> Double { saved?.duration ?? max(0, (ended ?? now).timeIntervalSince(clock)) }
 
     /// The title is the one every note begins with: a kind and a moment, not a name the owner gave.
     var untitled: Bool { Self.isDefault(title, for: started) }
@@ -94,6 +96,24 @@ final class NoteModel {
         absorbed = file
     }
 
+    /// Goes on from where it ended: its times too, whenever that was. A note read from its file is from here on the Notetaker's own.
+    fileprivate func takeUp(_ markdown: String?) {
+        var length = duration()
+        if let markdown {
+            let saved = SavedNote(markdown: markdown)
+            read(saved)
+            length = saved.length
+            extras = NoteExtras(markdown: markdown)
+            absorbed = markdown
+            written = markdown
+        }
+        saved = nil
+        ended = nil
+        let now = Date()
+        paused = now.timeIntervalSince(started) - length
+        callSince = now
+    }
+
     /// Changes the note's file and only what `edit` changes in it: the owner may have written in it since.
     func rewrite(_ edit: (String) -> String) throws {
         guard let file else { return }
@@ -104,7 +124,8 @@ final class NoteModel {
     }
 
     var markdown: String {
-        transcript.markdown(title: title, header: .init(started: started, ended: ended, voices: transcript.hasVoices, pinned: pinned), extras: extras)
+        transcript.markdown(title: title, header: .init(started: started, ended: ended, voices: transcript.hasVoices, pinned: pinned,
+                                                          duration: ended == nil ? nil : duration()), extras: extras)
     }
 
     /// The file as it was last written, to see whether the owner has changed it since.
@@ -186,6 +207,8 @@ final class Notetaker {
     private var order: [Int] = []
     /// The names the owner gave in this note: no likeness changes them.
     private var given: [Int: String] = [:]
+    /// The names that were in the file of a note taken up again.
+    private var read: [Int: String] = [:]
     /// False while a recording is read from a file: nothing is written.
     private var keeps = true
     /// How many samples of that recording have been read.
@@ -205,26 +228,37 @@ final class Notetaker {
     /// Opens a note. Returns at once: the microphone and the tap come up behind, and the audio waits for the VAD the first time.
     /// With a `call`, and Capture Shared Screens on, what is shared in it is kept as pictures beside the note.
     func start(microphone: Microphones.Input?, call: CallApps.App? = nil) -> NoteModel {
-        self.model?.canResume = false
         let model = NoteModel(started: Date())
-        run = 0
-        sides = [.me: Side(.me), .them: Side(.them)]
-        prints = [:]
-        given = [:]
-        latest = [:]
-        order = []
-        onVoices?([], [:])
-        keeps = true
+        forget()
         open(model, microphone: microphone, call: call)
         return model
     }
 
-    /// Takes up again the note just stopped, the last one: the same file and window, the new lines after the old ones, their
-    /// times still counted from the note's start. With the call it was taken from, its shared screens are kept again too.
+    private func forget() {
+        run = 0
+        sides = [.me: Side(.me), .them: Side(.them)]
+        prints = [:]
+        given = [:]
+        read = [:]
+        latest = [:]
+        order = []
+        onVoices?([], [:])
+        keeps = true
+    }
+
+    /// Takes up again a note: the same file and window, the new lines after the old ones, their times going on from its last. In the note
+    /// just stopped a voice is the one it was; in one read from its file the voices have a name or a number, and no print to know them by. With the call it was taken from, its shared screens are kept again too.
     func resume(_ model: NoteModel, microphone: Microphones.Input?, call: CallApps.App?) -> Bool {
-        guard model === self.model, !model.recording else { return false }
-        model.ended = nil
-        model.canResume = false
+        guard !model.recording, self.model?.recording != true, let file = model.file else { return false }
+        if model === self.model, model.saved == nil {
+            model.takeUp(nil)
+        } else {
+            guard let markdown = try? String(contentsOf: file, encoding: .utf8) else { return false }
+            forget()
+            lastCall = nil
+            model.takeUp(markdown)
+            read = model.transcript.names
+        }
         run += 1
         open(model, microphone: microphone, call: call ?? lastCall)
         return true
@@ -248,7 +282,7 @@ final class Notetaker {
     private var run = 0
 
     private func open(_ model: NoteModel, microphone: Microphones.Input?, call: CallApps.App?) {
-        let started = model.started
+        let started = model.clock
         model.microphone = microphone?.name
         self.model = model
         theirs = Ring(seconds: 40)
@@ -377,7 +411,7 @@ final class Notetaker {
                 self?.save(model)
             }
             let folder = Notes.url(for: model.started).deletingPathExtension()
-            screen.start(app: call, started: model.started, folder: folder)
+            screen.start(app: call, started: model.clock, folder: folder)
         }
     }
 
@@ -404,7 +438,6 @@ final class Notetaker {
         workers = []
         model.ended = Date()
         save()
-        model.canResume = model.file != nil
         return model
     }
 
@@ -417,7 +450,6 @@ final class Notetaker {
         try? FileManager.default.removeItem(at: file)
         try? FileManager.default.removeItem(at: file.deletingPathExtension())
         model.file = nil
-        model.canResume = false
         self.model = nil
     }
 
@@ -634,7 +666,7 @@ final class Notetaker {
         // Only who is written in the note: an echo of Anna on the microphone must not take her name from her.
         let written = Set(model.transcript.voices.map(\.voice))
         let names = VoiceNames.shared.book.names(for: prints.filter { written.contains($0.key) && given[$0.key] == nil })
-        model.transcript.names = names.filter { !given.values.contains($0.value) }.merging(given) { $1 }
+        model.transcript.names = names.filter { !given.values.contains($0.value) }.merging(read) { $1 }.merging(given) { $1 }
     }
 
     /// The voices of this note heard for long enough to be known again, each with what names it here and in the book.

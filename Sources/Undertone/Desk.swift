@@ -43,7 +43,7 @@ final class Desk {
         var save: (NoteModel) -> Void
         var dictations: () -> [Dictation]
         /// Each group of recordings into a note of its own.
-        var importAudio: ([[Recording]]) -> Void
+        var importAudio: ([[Recording]], _ into: NoteModel?) -> Void
         var cancelImport: () -> Void
     }
 
@@ -54,6 +54,8 @@ final class Desk {
         var place = 1
         var count = 1
         var part = 0.0
+        /// The note it is added to; nil for one of its own.
+        var into: URL?
     }
 
     enum Shelf { case notes, deleted, settings }
@@ -77,6 +79,8 @@ final class Desk {
     private(set) var askingAudio = false
     /// The recordings it holds, when there are several: the owner says whether they are one note or many.
     var recordings: [Recording] = []
+    /// The note they are to be added to, when the card was opened from it.
+    private(set) var addingTo: NoteModel?
     /// A file is held over the window.
     var dropping = false
     var filter = NoteLibrary.Filter()
@@ -332,8 +336,15 @@ final class Desk {
         return nil
     }
 
+    /// More can go in a note that is kept and not being written by somebody else.
+    func canGoOn(_ note: NoteModel?) -> Bool {
+        guard let note, let file = note.file else { return false }
+        return shelf == .notes && !note.recording && !note.removed && live == nil && importing?.into != file
+    }
+
     /// Recording goes on in it, so its words come back on the page.
     func resume(_ note: NoteModel) {
+        guard canGoOn(note) else { return }
         slide = nil
         sheet = false
         actions.resume(note)
@@ -347,7 +358,7 @@ final class Desk {
             let all = recordings + found.filter { file in !recordings.contains { $0.id == file.id } }
             guard importing == nil, !all.isEmpty else { return }
             guard all.count > 1 else { return importAudio([all]) }
-            askAudio()
+            askAudio(into: addingTo)
             withAnimation(Style.fade) { recordings = all }
         }
     }
@@ -355,16 +366,18 @@ final class Desk {
     /// Each group into a note: the list shows how far it is.
     func importAudio(_ groups: [[Recording]]) {
         guard importing == nil else { return }
+        let note = addingTo
         askAudio(false)
         go(.notes)
-        actions.importAudio(groups)
+        actions.importAudio(groups, note)
     }
 
-    func askAudio(_ on: Bool = true) {
+    func askAudio(_ on: Bool = true, into note: NoteModel? = nil) {
         guard on != askingAudio, !on || importing == nil else { return }
         if on { seek(false) }
         withAnimation(Style.fade) {
             askingAudio = on
+            addingTo = note
             recordings = []
         }
     }
@@ -557,7 +570,7 @@ final class Desk {
         do {
             let now = try NoteLibrary.move(url, to: Notes.deleted)
             remember(String(localized: "Delete Note")) { $0.putBack(now, opening: shown) }
-            if let own, own.file == url { own.removed = true; own.canResume = false }
+            if let own, own.file == url { own.removed = true }
             withAnimation(slideMotion) {
                 if note?.file == url {
                     note = nil

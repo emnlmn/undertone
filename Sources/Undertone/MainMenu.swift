@@ -140,8 +140,11 @@ final class MainMenu: NSObject, NSMenuDelegate {
         menu.addItem(item(String(localized: "Start Note"), title: { [desk] in
             desk.live == nil ? String(localized: "Start Note") : String(localized: "Stop Note")
         }) { [controller] in controller.toggleNote(from: "the menu bar") })
-        menu.addItem(item(String(localized: "Resume"), when: { [desk] in desk.shelf == .notes && desk.note?.canResume == true }) { [desk] in
+        menu.addItem(item(String(localized: "Resume"), when: { [desk] in desk.canGoOn(desk.note) }) { [desk] in
             if let note = desk.note { desk.resume(note) }
+        })
+        menu.addItem(item(String(localized: "Add Audio to the Note…"), when: { [desk] in desk.canGoOn(desk.note) && desk.importing == nil }) { [desk] in
+            desk.askAudio(into: desk.note)
         })
         menu.addItem(item(String(localized: "Capture Shared Screens"), when: { [desk] in desk.live?.slides != nil }, on: { [desk] in desk.live?.slides == true }) { [desk] in
             if let slides = desk.live?.slides { desk.actions.slides(!slides) }

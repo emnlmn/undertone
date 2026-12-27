@@ -53,7 +53,8 @@ struct AudioCard: View {
             Text(desk.dropping ? "Let go to add them" : "\(desk.recordings.count) Recordings")
                 .font(.system(size: 20, weight: .semibold)).tracking(-0.3)
                 .accessibilityAddTraits(.isHeader)
-            Text("In the order they were recorded. One note joins them, as pieces of the same conversation.")
+            Text(desk.addingTo != nil ? "In the order they were recorded. They go on at the end of “\(desk.addingTo?.shownTitle ?? "")”."
+                : "In the order they were recorded. One note joins them, as pieces of the same conversation.")
                 .font(.system(size: 14)).foregroundStyle(Style.dim)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 8)
@@ -65,8 +66,8 @@ struct AudioCard: View {
             .frame(maxHeight: min(CGFloat(desk.recordings.count), 5.5) * Self.row)
             .padding(.top, 16)
             HStack(spacing: 8) {
-                QuietButton(title: "A Note Each") { desk.importAudio(desk.recordings.map { [$0] }) }
-                PrimaryButton(title: "One Note", isDefault: true) { desk.importAudio([desk.recordings]) }
+                if desk.addingTo == nil { QuietButton(title: "A Note Each") { desk.importAudio(desk.recordings.map { [$0] }) } }
+                PrimaryButton(title: desk.addingTo == nil ? "One Note" : "Add to the Note", isDefault: true) { desk.importAudio([desk.recordings]) }
             }
             .padding(.top, 20)
         }
@@ -97,10 +98,11 @@ struct AudioCard: View {
 
     private var words: some View {
         VStack(spacing: 0) {
-            Text(desk.dropping ? "Let go to make the note" : "Note from Audio")
+            Text(desk.addingTo != nil ? desk.dropping ? "Let go to add it" : "Add Audio to the Note" : desk.dropping ? "Let go to make the note" : "Note from Audio")
                 .font(.system(size: 20, weight: .semibold)).tracking(-0.3)
                 .accessibilityAddTraits(.isHeader)
-            Text(desk.dropping ? "Undertone writes them down and tells the voices apart, on this Mac."
+            Text(desk.addingTo != nil ? "Drop a recording here: it goes on at the end of “\(desk.addingTo?.shownTitle ?? "")”."
+                : desk.dropping ? "Undertone writes them down and tells the voices apart, on this Mac."
                 : "Drop one or more recordings here. Undertone writes them down and tells the voices apart, on this Mac.")
                 .font(.system(size: 14)).foregroundStyle(Style.dim)
                 .fixedSize(horizontal: false, vertical: true)
