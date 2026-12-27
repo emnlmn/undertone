@@ -2,6 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import FluidAudio
 import OSLog
+import SwiftUI
 import UndertoneCore
 
 /// The app. The dictation key, fn unless another is chosen (or the pill's microphone) opens a dictation: the microphone records, and its end reads the speech with the model
@@ -53,8 +54,14 @@ final class Controller {
         },
         name: { [weak self] voice, name, note in self?.notetaker.name(voice, name, in: note) },
         save: { [weak self] note in self?.notetaker.save(note) },
-        dictations: { [weak self] in self?.history.entries ?? [] }
+        dictations: { [weak self] in self?.history.entries ?? [] },
+        importAudio: { [weak self] in self?.importAudio($0) },
+        cancelImport: { [weak self] in self?.importing?.cancel() }
     ))
+    /// The recording being read from a file, one at a time.
+    private var importing: Task<Void, Never>?
+    /// The Notetaker of the last one: it writes the names given to its voices after.
+    private var importer: Notetaker?
     /// What the welcome shows: the speech model's state, the two permissions, the last dictation.
     let setup = Setup()
     private lazy var welcome = Onboarding(setup: setup)
@@ -99,7 +106,7 @@ final class Controller {
 
     /// A dictation being said or written, a note, or a call, that a restart for an update would cut.
     private var isBusy: Bool {
-        if session != nil || gesture.isOpen || writing > 0 || notetaker.isRunning { return true }
+        if session != nil || gesture.isOpen || writing > 0 || notetaker.isRunning || importing != nil { return true }
         if #available(macOS 14.2, *), let watch = callWatch as? CallWatch { return !watch.current.isEmpty }
         return false
     }
@@ -514,6 +521,52 @@ final class Controller {
                 }
             }
             return note
+        }
+    }
+
+    // MARK: A recording from a file
+
+    /// Reads an audio file into a note of its own, behind whatever else goes on: a call can be taken meanwhile.
+    private func importAudio(_ url: URL) {
+        guard importing == nil, modelIsReady() else { return }
+        let desk = window.desk, taker = Notetaker(engine: engine)
+        importer = taker
+        log.info("Import started")
+        withAnimation(Style.fade) { desk.importing = .init(name: AudioImport.title(of: url)) }
+        importing = Task {
+            defer {
+                importing = nil
+                withAnimation(Style.fade) { desk.importing = nil }
+            }
+            do {
+                await reloadVocabularyIfChanged()
+                let (note, voices) = try await AudioImport.read(url, with: taker) { part in
+                    let part = (part * 100).rounded(.down) / 100
+                    if desk.importing?.part != part { desk.importing?.part = part }
+                }
+                guard let file = note.file else {
+                    overlay.banner(String(localized: "Nothing heard."), for: 4)
+                    return
+                }
+                desk.library.refresh()
+                let words = note.transcript.lines.reduce(0) { $0 + $1.text.split(whereSeparator: \.isWhitespace).count }
+                overlay.banner(
+                    String(localized: "Note saved · \(words) words"),
+                    detail: voices ? nil : String(localized: "The voices could not be told apart: their model did not load."),
+                    action: (String(localized: "Open"), { [weak self] in self?.window.open(note: NoteFiles.id(of: file)) }), for: 8
+                )
+                // A voice is asked about only by who has Tell Voices Apart on.
+                let heard = Voices.enabled ? taker.heardVoices() : []
+                if !heard.isEmpty {
+                    VoiceNames.shared.heard(heard)
+                    askNames(after: 8.5)
+                }
+            } catch is CancellationError {
+                log.info("Import cancelled")
+            } catch {
+                log.error("Import failed: \(error.localizedDescription, privacy: .public)")
+                overlay.banner(String(localized: "The audio could not be imported"), detail: error.localizedDescription, for: 8)
+            }
         }
     }
 
@@ -951,7 +1004,7 @@ final class Controller {
     }
 
     /// Whether the model is loaded and the microphone allowed; if not, says why.
-    private func canListen() -> Bool {
+    private func modelIsReady() -> Bool {
         switch model {
         case .loading(let what):
             overlay.banner(what)
@@ -960,8 +1013,12 @@ final class Controller {
             overlay.banner(String(localized: "The speech model failed"), detail: why, for: 8)
             return false
         case .ready:
-            break
+            return true
         }
+    }
+
+    private func canListen() -> Bool {
+        guard modelIsReady() else { return false }
         guard Permissions.microphone == .authorized else {
             overlay.banner(
                 String(localized: "Undertone needs the microphone"), action: (String(localized: "Allow"), { [weak self] in self?.askMicrophone() }), for: 8

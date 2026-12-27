@@ -42,6 +42,14 @@ final class Desk {
         /// The note as it is, written to its file.
         var save: (NoteModel) -> Void
         var dictations: () -> [Dictation]
+        var importAudio: (URL) -> Void
+        var cancelImport: () -> Void
+    }
+
+    /// A recording being read from a file, and how much of it has been.
+    struct Import: Equatable {
+        var name: String
+        var part = 0.0
     }
 
     enum Shelf { case notes, deleted, settings }
@@ -60,6 +68,7 @@ final class Desk {
     var gone: NoteModel?
     /// The Notetaker's note: the one being taken, or the last one, which can go on.
     var own: NoteModel?
+    var importing: Import?
     var filter = NoteLibrary.Filter()
     /// Narrow, there is room for the list or for the page.
     var narrow = false
@@ -316,6 +325,13 @@ final class Desk {
         slide = nil
         sheet = false
         actions.resume(note)
+    }
+
+    /// An audio file into a note: the list shows how far it is.
+    func importAudio(_ url: URL) {
+        guard importing == nil else { return }
+        go(.notes)
+        actions.importAudio(url)
     }
 
     func beginRename() {

@@ -186,8 +186,12 @@ final class Notetaker {
     private var order: [Int] = []
     /// The names the owner gave in this note: no likeness changes them.
     private var given: [Int: String] = [:]
-    /// False for a recording read from a file, for development: nothing is written.
+    /// False while a recording is read from a file: nothing is written.
     private var keeps = true
+    /// How many samples of that recording have been read.
+    private var taken = 0
+    /// Whose voices these are, for the voices model.
+    let id = UUID()
 
     private struct Chunk: Sendable {
         var audio: [Float]
@@ -305,25 +309,41 @@ final class Notetaker {
         }
     }
 
-    /// Development: a recording as if the others had said it in a call, or as if it came from the microphone, as fast as it can be
-    /// read. Nothing is written.
-    func replay(_ samples: [Float], as channel: Channel = .them) async -> NoteModel {
-        let model = start(silently: true)
+    /// A recording as if the others had said it in a call, or as if it came from the microphone, as fast as it can be read. Nothing is
+    /// written: `keep` does it. Cancelled, it ends with what it has read. `progress` goes from 0 to 1.
+    func replay(_ samples: [Float], as channel: Channel = .them, started: Date = Date(), progress: (Double) -> Void = { _ in }) async -> NoteModel {
+        let model = start(silently: started)
         var at = 0
-        while at < samples.count {
+        while at < samples.count, !Task.isCancelled {
+            // Half a minute ahead of the reading, no more: a long recording is not copied whole, and a cancelled one ends soon.
+            guard at - taken < Int(30 * Engine.sampleRate) else {
+                try? await Task.sleep(for: .milliseconds(20))
+                continue
+            }
+            progress(Double(taken) / Double(samples.count))
             let next = min(samples.count, at + 1600)
             // The first chunk ends now, so the note must have begun that much earlier.
             feeds[channel]?.yield(Chunk(audio: Array(samples[at..<next]), arrived: model.started.addingTimeInterval(Double(next) / Engine.sampleRate)))
             at = next
         }
         await stop()
+        model.ended = started.addingTimeInterval(Double(samples.count) / Engine.sampleRate)
         return model
     }
 
-    private func start(silently: Bool) -> NoteModel {
-        let model = NoteModel(started: Date())
+    /// Writes the note of a recording that was replayed.
+    func keep(titled title: String) {
+        guard let model else { return }
+        model.title = title
+        keeps = true
+        save()
+    }
+
+    private func start(silently started: Date) -> NoteModel {
+        let model = NoteModel(started: started)
         self.model = model
         keeps = false
+        taken = 0
         theirs = Ring(seconds: 40)
         vad = Task { try await VadManager(config: VadConfig(defaultThreshold: 0.85)) }
         listen(from: model.started)
@@ -462,6 +482,7 @@ final class Notetaker {
                     await read(output.after(base), channel, offset: offset!, reader: reader)
                 }
             }
+            if !keeps { taken = received }
         }
         for output in ear.flush() {
             await read(output.after(base), channel, offset: offset ?? 0, reader: reader)
@@ -479,7 +500,8 @@ final class Notetaker {
         switch output {
         case .partial(let segment, let start, let audio):
             // One partial at a time for each channel; a busy channel skips, so partials never pile up behind the speech.
-            guard !reader.closed.contains(segment), !reader.busy else { return }
+            // Nobody watches a file being read: its sentences are read once, whole.
+            guard keeps, !reader.closed.contains(segment), !reader.busy else { return }
             reader.busy = true
             Task {
                 defer { reader.busy = false }
@@ -519,6 +541,7 @@ final class Notetaker {
     /// Gives a side's sound to the voices model while the switch is on, from whenever the model is ready, and its sentences the
     /// voices it finds.
     private func follow(_ channel: Channel, _ sound: AsyncStream<(audio: [Float], at: Int)>) async {
+        let line = Voices.Side(taker: id, channel: channel)
         /// From the model's own count of samples to the note's.
         var shift: Int?
         var batch: [Float] = []
@@ -531,7 +554,7 @@ final class Notetaker {
             }
             if shift == nil {
                 // A new note is a new call; one taken up again goes on with its voices.
-                guard let (position, new) = await Voices.shared.follow(channel, anew: !sides[channel]!.began) else { continue }
+                guard let (position, new) = await Voices.shared.follow(line, anew: !sides[channel]!.began) else { continue }
                 if new, sides[channel]!.began { sides[channel]!.base += 100 }
                 sides[channel]!.began = true
                 shift = at - position
@@ -540,12 +563,12 @@ final class Notetaker {
             batch += audio
             // Every half second is often enough: the model takes 2.5 s at a time.
             guard batch.count >= Int(Engine.sampleRate / 2) else { continue }
-            if let heard = await Voices.shared.hear(channel, batch) { await take(heard, channel, shift: shift!) }
+            if let heard = await Voices.shared.hear(line, batch) { await take(heard, channel, shift: shift!) }
             batch = []
         }
         guard let shift else { return }
-        if let heard = await Voices.shared.hear(channel, batch) { await take(heard, channel, shift: shift) }
-        if let heard = await Voices.shared.hearOut(channel) { await take(heard, channel, shift: shift) }
+        if let heard = await Voices.shared.hear(line, batch) { await take(heard, channel, shift: shift) }
+        if let heard = await Voices.shared.hearOut(line) { await take(heard, channel, shift: shift) }
         await settle(channel)
     }
 
@@ -649,7 +672,13 @@ final class Notetaker {
         given[voice] = name
         recognise()
         // A note that has ended may have been edited since, in another app: then only the labels change in it.
-        guard model.ended != nil, let file = model.file, let now = try? String(contentsOf: file, encoding: .utf8), now != model.written else {
+        guard model.ended != nil, let file = model.file else {
+            save(model)
+            return
+        }
+        // Deleted meanwhile: a name does not bring it back.
+        guard let now = try? String(contentsOf: file, encoding: .utf8) else { return }
+        guard now != model.written else {
             save(model)
             return
         }

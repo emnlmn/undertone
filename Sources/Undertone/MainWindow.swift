@@ -396,6 +396,7 @@ struct WindowView: View {
     let desk: Desk
     let controller: Controller
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var dropping = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -418,7 +419,19 @@ struct WindowView: View {
         }
         .overlay(alignment: .topLeading) { toggle }
         .overlay { if desk.seeking { SeekPanel(desk: desk, seeker: desk.seeker).transition(.opacity) } }
+        .overlay {
+            if dropping {
+                Text("Drop an audio file to make a note of it").font(.system(size: 15, weight: .semibold))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).background(Style.paper.opacity(0.9))
+                    .allowsHitTesting(false).transition(.opacity)
+            }
+        }
         .clipped()
+        .dropDestination(for: URL.self) { files, _ in
+            guard desk.importing == nil, files.count == 1, let file = files.first, file.isFileURL else { return false }
+            desk.importAudio(file)
+            return true
+        } isTargeted: { on in withAnimation(Style.fade) { dropping = on && desk.importing == nil } }
         .onChange(of: desk.library.entries.map(\.changed)) { desk.followFiles() }
         .onChange(of: desk.deleted.entries.map(\.url)) { desk.followFiles() }
     }

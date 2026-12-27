@@ -48,6 +48,7 @@ private struct NotesShelf: View {
             .frame(height: NotePage.bar)
             VStack(alignment: .leading, spacing: 8) {
                 if let live = desk.live { taking(live).transition(.opacity) }
+                if let file = desk.importing { importing(file).transition(.opacity) }
                 if !desk.filter.isEmpty { tokens.transition(.opacity) }
             }
             .padding(.horizontal, 12)
@@ -85,6 +86,19 @@ private struct NotesShelf: View {
         }
         .buttonStyle(Steady())
         .accessibilityAddTraits(desk.note === live ? .isSelected : [])
+    }
+
+    /// The recording being read from a file, until it is a note in the list.
+    private func importing(_ file: Desk.Import) -> some View {
+        HStack(spacing: 4) {
+            BarLabel(title: file.name, end: file.part.formatted(.percent.precision(.fractionLength(0)))) {
+                Image(systemName: "waveform")
+            }
+            .accessibilityElement(children: .combine)
+            SymbolButton(symbol: "xmark", label: "Cancel the import", small: true, action: desk.actions.cancelImport)
+        }
+        .padding(.leading, 10)
+        .frame(height: 40)
     }
 
     // MARK: Finding

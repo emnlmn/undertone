@@ -6,6 +6,25 @@ import Foundation
 // `Undertone --mcp`: an MCP server over stdio for the agent the owner connects (MCPProcess). First of all: nothing else is to start.
 if CommandLine.arguments.contains("--mcp") { MCPProcess.run() }
 
+// `Undertone --import <audio file>`: what Import Audio does, with no window: the note is written, in the folder UNDERTONE_NOTES says when it
+// is set, and its path printed. For development and checks.
+if let flag = CommandLine.arguments.firstIndex(of: "--import"), CommandLine.arguments.count > flag + 1 {
+    let url = URL(fileURLWithPath: CommandLine.arguments[flag + 1])
+    Task {
+        do {
+            let engine = Engine()
+            try await engine.load(vocabulary: Paths.readVocabulary().terms) { _ in }
+            let (note, voices) = try await AudioImport.read(url, with: Notetaker(engine: engine)) { _ in }
+            print(note.file?.path ?? "nothing heard", voices ? "" : "(voices not told apart)")
+            exit(0)
+        } catch {
+            FileHandle.standardError.write("\(error)\n".data(using: .utf8)!)
+            exit(1)
+        }
+    }
+    RunLoop.main.run()
+}
+
 // `Undertone --transcribe <audio file>`: loads the model (downloading it the first time), prints the text and ends.
 // For development and checks; the app never takes this path.
 if let flag = CommandLine.arguments.firstIndex(of: "--transcribe"), CommandLine.arguments.count > flag + 1 {

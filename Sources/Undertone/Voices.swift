@@ -51,7 +51,9 @@ actor Voices {
     private let log = Logger(subsystem: "Undertone", category: "voices")
     private var diarizer: Nemotron3Diarizer?
     private var models: Nemotron3Models?
-    private var calls: [MeetingTranscript.Channel: Call] = [:]
+    private var calls: [Side: Call] = [:]
+    /// How many recordings are being read from a file: they need the model whatever the switches say.
+    private var borrowed = 0
     private var embedder: CampPlusEmbedder?
     private var loading: Task<Bool, Never>?
 
@@ -122,10 +124,29 @@ actor Voices {
     }
 
     private func unload() {
-        if !Self.enabled { diarizer = nil; models = nil; embedder = nil; calls = [:] }
+        if !Self.enabled, borrowed == 0 { diarizer = nil; models = nil; embedder = nil; calls = [:] }
+    }
+
+    /// The model for a recording read from a file, with the switches off too. False when it could not be loaded; `giveBack` follows either way.
+    func borrow() async -> Bool {
+        borrowed += 1
+        return await load()
+    }
+
+    /// The recording has been read: its voices are let go, and the model too if no switch wants it.
+    func giveBack(_ taker: UUID) {
+        borrowed -= 1
+        calls = calls.filter { $0.key.taker != taker }
+        unload()
     }
 
     // MARK: A call, as it goes on
+
+    /// One side of what one Notetaker hears: a file can be read while a call is being taken, and their voices are not each other's.
+    struct Side: Hashable, Sendable {
+        let taker: UUID
+        let channel: MeetingTranscript.Channel
+    }
 
     /// One side of the call of the open note, the microphone or the others, or of the last one, which may be taken up again: the model remembers who is who
     /// for as long as this lives. Their sound is kept in memory only, and only until there is enough of each for a voiceprint.
@@ -153,7 +174,7 @@ actor Voices {
 
     /// Begins to follow a call, or goes on with the one before. Returns where in it the next sample falls and whether it is a
     /// new one; nil while the model is not ready.
-    func follow(_ side: MeetingTranscript.Channel, anew: Bool) -> (position: Int, new: Bool)? {
+    func follow(_ side: Side, anew: Bool) -> (position: Int, new: Bool)? {
         if !anew, let call = calls[side] { return (call.fed, false) }
         guard let models else { return nil }
         calls[side] = Call(diarizer: Nemotron3Diarizer(config: .fast32, models: models))
@@ -161,7 +182,7 @@ actor Voices {
     }
 
     /// More of the call's sound; nil when it was not enough to tell more.
-    func hear(_ side: MeetingTranscript.Channel, _ audio: [Float]) async -> Heard? {
+    func hear(_ side: Side, _ audio: [Float]) async -> Heard? {
         guard var call = calls[side] else { return nil }
         call.fed += audio.count
         call.recent += audio
@@ -213,7 +234,7 @@ actor Voices {
     }
 
     /// The end of the call: what was still waiting for more sound is told apart with silence after it. The call can go on.
-    func hearOut(_ side: MeetingTranscript.Channel) async -> Heard? {
+    func hearOut(_ side: Side) async -> Heard? {
         guard calls[side] != nil else { return nil }
         return await hear(side, [Float](repeating: 0, count: Int((Nemotron3Config.fast32.latencySeconds + Nemotron3Config.fast32.chunkSeconds) * Engine.sampleRate)))
     }

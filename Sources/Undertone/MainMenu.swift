@@ -50,6 +50,9 @@ final class MainMenu: NSObject, NSMenuDelegate {
     private func file() -> NSMenu {
         let menu = NSMenu(title: String(localized: "menu.file"))
         menu.addItem(item(String(localized: "New Note"), "n", when: { [desk] in desk.live == nil }) { [controller] in controller.toggleNote(from: "the menu bar") })
+        menu.addItem(item(String(localized: "Import Audio…"), when: { [desk] in desk.importing == nil }) { [desk] in
+            if let url = AudioImport.choose() { desk.importAudio(url) }
+        })
         menu.addItem(.separator())
         menu.addItem(system(String(localized: "Close"), #selector(NSWindow.performClose(_:)), "w"))
         menu.addItem(.separator())
