@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.1 · December 29, 2026
+
+- Fixed: in the list of notes, the light could stay on the first note while another was open.
+
 ## 0.8.0 · December 27, 2026
 
 - **Notes from audio files.** Drop a recording on the window, or click the document with an arrow beside +. It becomes a note like the others, with the voices told apart, and it is read on your Mac. M4A, MP3, WAV and others.
