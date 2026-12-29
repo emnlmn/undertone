@@ -5,7 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 APP=/Applications/Undertone.app
-running() { pgrep -f "^$APP/Contents/MacOS/Undertone" || true; }
+# The app alone, begun with no arguments: the agents' `--mcp` processes are the same binary, and stay.
+running() { pgrep -f "^$APP/Contents/MacOS/Undertone\$" || true; }
 
 PID="$(running | head -1)"
 if [[ -n "$PID" ]]; then
