@@ -33,8 +33,6 @@ private struct NotesShelf: View {
 
     var body: some View {
         let groups = desk.library.groups(desk.filter, but: desk.live?.file)
-        // Read here: the rows are made later, and what they read is not watched.
-        let open = desk.note?.file
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
                 Spacer(minLength: ShelfBar.start)
@@ -60,7 +58,7 @@ private struct NotesShelf: View {
                         .padding(.leading, 12).padding(.top, group.id == groups.first?.id ? 4 : 20).padding(.bottom, 4)
                         .accessibilityAddTraits(.isHeader)
                     ForEach(group.entries) { entry in
-                        NoteRow(entry: entry, on: open == entry.url, lit: lit) { desk.open(entry) }
+                        NoteRow(entry: entry, isOn: { desk.note?.file == entry.url }, lit: lit) { desk.open(entry) }
                             .contextMenu { menu(entry) }
                             .id(entry.url)
                     }
@@ -268,7 +266,7 @@ private struct DeletedShelf: View {
             ShelfTitle("Recently Deleted")
             Rows(desk: desk) {
                 ForEach(desk.deletedNewestFirst) { entry in
-                    NoteRow(entry: entry, on: desk.gone?.file == entry.url, lit: lit, left: Self.left(entry)) { desk.open(entry) }
+                    NoteRow(entry: entry, isOn: { desk.gone?.file == entry.url }, lit: lit, left: Self.left(entry)) { desk.open(entry) }
                         .contextMenu {
                             Button("Put Back") { desk.putBack(entry.url) }
                             Divider()
@@ -499,7 +497,8 @@ private struct RowLight: View {
 
 private struct NoteRow: View {
     let entry: NoteLibrary.Entry
-    let on: Bool
+    /// Asked by the row itself, so it follows the note opened even when the list around it is not made again.
+    let isOn: @MainActor () -> Bool
     let lit: Namespace.ID
     /// The days a deleted note has left.
     var left: Int?
@@ -507,16 +506,17 @@ private struct NoteRow: View {
     @State private var hovering = false
 
     var body: some View {
-        Button(action: open) {
+        let on = isOn()
+        return Button(action: open) {
             VStack(alignment: .leading, spacing: 5) {
                 Text(verbatim: heading)
                     .font(.system(size: 14, weight: .medium)).lineLimit(1)
                     .foregroundStyle(Style.ink.opacity(on ? 1 : 0.88))
                 // The shape gets slimmer with the list, and goes before the time has to be cut.
                 ViewThatFits(in: .horizontal) {
-                    line(shape: 72)
-                    line(shape: 48)
-                    line(shape: nil)
+                    line(shape: 72, on: on)
+                    line(shape: 48, on: on)
+                    line(shape: nil, on: on)
                 }
             }
             .padding(.horizontal, 12)
@@ -529,7 +529,7 @@ private struct NoteRow: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    private func line(shape: CGFloat?) -> some View {
+    private func line(shape: CGFloat?, on: Bool) -> some View {
         HStack(spacing: 8) {
             Text(verbatim: when).font(.system(size: 12).monospacedDigit()).foregroundStyle(Style.dim).lineLimit(1)
             if !entry.note.transcript.shots.isEmpty {
